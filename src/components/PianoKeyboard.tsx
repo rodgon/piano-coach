@@ -28,7 +28,6 @@ export function PianoKeyboard({
   onReleaseNote,
 }: PianoKeyboardProps) {
   const { startMidi, endMidi, whiteKeys, blackKeys } = useMemo(() => {
-    // Expand nicely to C..B boundaries with comfortable context for beginners
     let start = Math.max(24, Math.min(48, minMidi - 3));
     let end = Math.min(96, Math.max(72, maxMidi + 3));
     while (isBlackKey(start) && start > 24) start--;
@@ -65,31 +64,34 @@ export function PianoKeyboard({
   const wrongSet = useMemo(() => new Set(wrongMidis), [wrongMidis]);
   const activeSet = useMemo(() => new Set(activeMidis), [activeMidis]);
 
-  const blackWidthPercent = 66 / Math.max(1, whiteKeys.length);
+  const blackWidthPercent = 62 / Math.max(1, whiteKeys.length);
 
-  const getWhiteColor = (midi: number): string => {
-    if (wrongSet.has(midi)) return 'bg-rose-500 text-white border-rose-700 shadow-inner';
-    if (matchedSet.has(midi)) return 'bg-emerald-400 text-slate-950 border-emerald-600 shadow-inner';
-    if (expectedSet.has(midi)) return 'bg-sky-300 text-slate-950 border-sky-500';
-    if (activeSet.has(midi)) return 'bg-slate-200 text-slate-900 border-slate-400';
-    return 'bg-white text-slate-700 border-slate-300 active:bg-slate-200';
+  const getWhiteClass = (midi: number): string => {
+    if (wrongSet.has(midi)) return 'piano-white-wrong text-white border-rose-500';
+    if (matchedSet.has(midi)) return 'piano-white-correct text-emerald-950 border-emerald-500';
+    if (expectedSet.has(midi)) return 'piano-white-expected text-sky-950 border-sky-500';
+    if (activeSet.has(midi)) return 'piano-white-active text-sky-900 border-sky-400';
+    return 'piano-white text-slate-500 border-slate-200/90';
   };
 
-  const getBlackColor = (midi: number): string => {
-    if (wrongSet.has(midi)) return 'bg-rose-500 border-rose-800 text-white';
-    if (matchedSet.has(midi)) return 'bg-emerald-500 border-emerald-700 text-white';
-    if (expectedSet.has(midi)) return 'bg-sky-500 border-sky-700 text-white';
-    if (activeSet.has(midi)) return 'bg-slate-600 border-slate-900 text-white';
-    return 'bg-slate-900 border-slate-950 text-slate-200 active:bg-slate-700';
+  const getBlackClass = (midi: number): string => {
+    if (wrongSet.has(midi)) return 'piano-black-wrong border-rose-700 text-white';
+    if (matchedSet.has(midi)) return 'piano-black-correct border-emerald-700 text-white';
+    if (expectedSet.has(midi)) return 'piano-black-expected border-sky-700 text-white';
+    if (activeSet.has(midi)) return 'bg-slate-600 border-slate-800 text-white';
+    return 'piano-black border-slate-950 text-slate-200';
   };
 
   return (
     <div
-      className="relative w-full select-none overflow-hidden rounded-t-xl border-t border-slate-700/80 bg-slate-950 px-1 pt-1.5"
-      style={{ paddingBottom: 'max(0.35rem, var(--safe-bottom))' }}
+      className="relative w-full select-none overflow-hidden bg-slate-900 px-1.5 pt-2 shadow-[0_-6px_24px_rgba(15,23,42,0.14)]"
+      style={{ paddingBottom: 'max(0.45rem, var(--safe-bottom))' }}
       aria-label={`Teclado interactivo de ${formatMidiNote(startMidi, notation)} a ${formatMidiNote(endMidi, notation)}`}
     >
-      <div className="relative flex h-24 w-full sm:h-28">
+      {/* Decorative slim felt accent rail */}
+      <div className="mb-1 h-1 w-full rounded-full bg-gradient-to-r from-sky-400/70 via-emerald-400/70 to-amber-300/70 opacity-75" />
+
+      <div className="relative flex h-24 w-full gap-[2px] sm:h-28">
         {whiteKeys.map((midi) => {
           const isMiddleC = midi === 60;
           const isHighlighted = expectedSet.has(midi) || matchedSet.has(midi) || wrongSet.has(midi);
@@ -103,11 +105,11 @@ export function PianoKeyboard({
               }}
               onPointerUp={() => onReleaseNote?.(midi)}
               onPointerCancel={() => onReleaseNote?.(midi)}
-              className={`relative flex h-full flex-1 flex-col items-center justify-end rounded-b-lg border pb-1.5 transition-colors duration-75 ${getWhiteColor(midi)}`}
+              className={`relative flex h-full flex-1 flex-col items-center justify-end rounded-b-xl border pb-1.5 transition-all duration-75 ${getWhiteClass(midi)}`}
             >
               {(showNoteNames || isHighlighted || isMiddleC) && (
                 <span
-                  className={`text-[10px] leading-none font-bold sm:text-xs ${
+                  className={`text-[10px] leading-none font-bold tracking-tight sm:text-[11px] ${
                     isMiddleC && !isHighlighted ? 'text-sky-600' : ''
                   }`}
                 >
@@ -115,7 +117,7 @@ export function PianoKeyboard({
                 </span>
               )}
               {isMiddleC && !isHighlighted && (
-                <span className="mt-0.5 h-1 w-1 rounded-full bg-sky-500" />
+                <span className="mt-1 h-1.5 w-1.5 rounded-full bg-sky-500 shadow-sm" />
               )}
             </button>
           );
@@ -144,7 +146,7 @@ export function PianoKeyboard({
                 left: `${leftPercent - blackWidthPercent / 2}%`,
                 width: `${blackWidthPercent}%`,
               }}
-              className={`absolute top-0 z-10 flex h-[60%] flex-col items-center justify-end rounded-b-md border pb-1 shadow-md transition-colors duration-75 ${getBlackColor(midi)}`}
+              className={`absolute top-0 z-10 flex h-[60%] flex-col items-center justify-end rounded-b-lg border pb-1.5 transition-all duration-75 ${getBlackClass(midi)}`}
               aria-label={formatMidiNote(midi, notation)}
             >
               {isHighlighted && (

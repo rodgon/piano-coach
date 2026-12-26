@@ -1,9 +1,16 @@
-const CACHE_NAME = 'piano-coach-v1';
+const CACHE_NAME = 'camy-piano-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll(['./', './manifest.webmanifest', './scores/catalog.json', './worklets/pitch-capture.js']).catch(() => {})
+      cache.addAll([
+        './',
+        './manifest.webmanifest',
+        './scores/catalog.json',
+        './worklets/pitch-capture.js',
+        './images/camy-piano-hero.jpg',
+        './icons/camy-icon.png',
+      ]).catch(() => {})
     )
   );
   self.skipWaiting();
@@ -24,7 +31,6 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for HTML/JSON so updates arrive; cache-first for static assets & scores
   if (req.mode === 'navigate' || url.pathname.endsWith('catalog.json')) {
     event.respondWith(
       fetch(req)

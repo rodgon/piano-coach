@@ -245,7 +245,7 @@ export default function App() {
   }, [allScores, selectedScore]);
 
   return (
-    <div className="h-full w-full bg-slate-950 text-slate-100">
+    <div className="h-full w-full bg-[#f4f6fa] text-slate-900">
       {selectedScore ? (
         <PracticeView
           entry={selectedScore}

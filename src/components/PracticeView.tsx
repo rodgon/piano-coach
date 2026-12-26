@@ -53,7 +53,7 @@ interface PracticeViewProps {
 
 interface ActiveStepNote {
   midi: number;
-  staff: number; // 1-indexed (1 = treble/RH, 2 = bass/LH)
+  staff: number;
   gNote: GraphicalNote;
 }
 
@@ -118,7 +118,6 @@ export function PracticeView({
   feedbackRef.current = feedback;
   statsRef.current = stats;
 
-  // Keep iPad screen awake while practicing
   useEffect(() => {
     let lock: WakeLockSentinel | null = null;
     if ('wakeLock' in navigator) {
@@ -141,7 +140,6 @@ export function PracticeView({
       for (const gn of gNotes) {
         const sn: Note | undefined = gn.sourceNote;
         if (!sn || sn.isRest()) continue;
-        // Skip tied continuation notes so the player doesn't have to re-strike a tied note
         const tie = (sn as unknown as { NoteTie?: { StartNote?: Note } }).NoteTie;
         if (tie && tie.StartNote && tie.StartNote !== sn) continue;
 
@@ -219,7 +217,6 @@ export function PracticeView({
       setIsFinished(false);
       setFlashWrong(null);
 
-      // Re-render cleanly so all SVG noteheads revert to black ink
       osmd.zoom = zoom;
       osmd.render();
       osmd.cursor.reset();
@@ -236,7 +233,6 @@ export function PracticeView({
     [advanceToPlayableStep, countPlayableSteps, handMode, hasGrandStaff, onPauseMicForPlayback, zoom],
   );
 
-  // Load MusicXML / MXL into OSMD
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -321,7 +317,6 @@ export function PracticeView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry.id]);
 
-  // Apply zoom smoothly without losing song
   const handleZoom = (delta: number) => {
     const next = Math.max(0.65, Math.min(1.65, Number((zoom + delta).toFixed(2))));
     setZoom(next);
@@ -341,7 +336,6 @@ export function PracticeView({
     resetPractice(nextMode);
   };
 
-  // Evaluate incoming note events from Web MIDI, Microphone, or virtual keyboard
   useEffect(() => {
     if (!latestNoteEvent || loading || isFinished || isPlayingExample) return;
     if (latestNoteEvent.timestamp === lastEventIdRef.current) return;
@@ -367,10 +361,9 @@ export function PracticeView({
       stepHadErrorRef.current = true;
       setFlashWrong(latestNoteEvent.midi);
       setShakeKey((k) => k + 1);
-      // Paint expected noteheads RED right on the sheet music!
       activeNotes.forEach((n) => {
         if (!result.feedback.matchedMidis.includes(n.midi)) {
-          colorGraphicalNote(n.gNote, '#ef4444');
+          colorGraphicalNote(n.gNote, '#e11d48');
         }
       });
       if (latestNoteEvent.source !== 'mic') {
@@ -378,14 +371,13 @@ export function PracticeView({
       }
       window.setTimeout(() => {
         setFlashWrong((prev) => (prev === latestNoteEvent.midi ? null : prev));
-      }, 900);
+      }, 950);
       return;
     }
 
-    // Correct / partial hit -> color matched noteheads green immediately
     activeNotes.forEach((n) => {
       if (result.feedback.matchedMidis.includes(n.midi)) {
-        colorGraphicalNote(n.gNote, '#16a34a');
+        colorGraphicalNote(n.gNote, '#059669');
       }
     });
 
@@ -414,21 +406,16 @@ export function PracticeView({
     onProgressSaved,
   ]);
 
-  // Desktop keyboard shortcuts for testing without a piano
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const midi = PC_KEY_TO_MIDI[e.key.toLowerCase()];
-      if (midi !== undefined) {
-        onPressTouchNote(midi);
-      }
+      if (midi !== undefined) onPressTouchNote(midi);
     };
     const onKeyUp = (e: KeyboardEvent) => {
       const midi = PC_KEY_TO_MIDI[e.key.toLowerCase()];
-      if (midi !== undefined) {
-        onReleaseTouchNote(midi);
-      }
+      if (midi !== undefined) onReleaseTouchNote(midi);
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -438,7 +425,6 @@ export function PracticeView({
     };
   }, [onPressTouchNote, onReleaseTouchNote]);
 
-  // Example playback ("Escuchar ejemplo") — pauses mic automatically to prevent echo
   const toggleExamplePlayback = () => {
     const osmd = osmdRef.current;
     if (!osmd) return;
@@ -468,7 +454,6 @@ export function PracticeView({
         const rv = n.Length?.RealValue ?? 0.25;
         return rv > 0 ? Math.min(acc, rv) : acc;
       }, 0.25);
-      // RealValue is fraction of a whole note -> *4 gives quarter beats
       const durSec = Math.max(0.14, minLen * 4 * secPerQuarter);
       if (stepNotes.length > 0) {
         events.push({
@@ -487,7 +472,6 @@ export function PracticeView({
       events,
       (idx) => {
         if (!osmdRef.current) return;
-        // Advance visual cursor to the sounding step
         if (idx > 0) osmdRef.current.cursor.next();
         while (
           !osmdRef.current.cursor.Iterator.EndReached &&
@@ -521,23 +505,23 @@ export function PracticeView({
 
   const statusTone =
     feedback.status === 'wrong'
-      ? 'bg-rose-500/20 border-rose-500/60 text-rose-200 animate-shake-soft'
+      ? 'bg-rose-50 border-rose-300 text-rose-800 animate-shake-soft shadow-xs'
       : feedback.status === 'correct'
-        ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
-        : 'bg-sky-500/15 border-sky-500/40 text-sky-200';
+        ? 'bg-emerald-50 border-emerald-300 text-emerald-800 shadow-xs'
+        : 'bg-sky-50 border-sky-200 text-sky-900 shadow-xs';
 
   return (
     <div
-      className="flex h-full flex-col bg-slate-950"
+      className="studio-bg flex h-full flex-col"
       style={{
         paddingTop: 'var(--safe-top)',
         paddingLeft: 'var(--safe-left)',
         paddingRight: 'var(--safe-right)',
       }}
     >
-      {/* Top compact music-stand toolbar */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2">
+      {/* Clean White Studio Music-Stand Header */}
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/90 bg-white/95 px-3 py-2 shadow-xs backdrop-blur-md">
+        <div className="flex min-w-0 items-center gap-2.5">
           <button
             type="button"
             onClick={() => {
@@ -545,29 +529,33 @@ export function PracticeView({
               onPauseMicForPlayback(false);
               onBack();
             }}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100"
             aria-label="Volver a la biblioteca"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
           <div className="min-w-0">
-            <h1 className="truncate text-sm font-bold text-white sm:text-base">{entry.title}</h1>
-            <p className="truncate text-[11px] text-slate-400">
-              {entry.composer} · {entry.key} · {progressPct}% completado
+            <h1 className="truncate text-sm font-extrabold tracking-tight text-slate-900 sm:text-base">
+              {entry.title}
+            </h1>
+            <p className="truncate text-[11px] font-medium text-slate-500">
+              {entry.composer} · {entry.key} · {progressPct}%
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           {hasGrandStaff && (
-            <div className="flex overflow-hidden rounded-xl border border-slate-700 bg-slate-800 text-xs font-semibold">
+            <div className="flex overflow-hidden rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs font-bold">
               {(['both', 'right', 'left'] as HandMode[]).map((m) => (
                 <button
                   key={m}
                   type="button"
                   onClick={() => handleChangeHand(m)}
-                  className={`px-2.5 py-2 transition-colors ${
-                    handMode === m ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:bg-slate-700'
+                  className={`rounded-lg px-2.5 py-1.5 transition-all ${
+                    handMode === m
+                      ? 'bg-white text-sky-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   {m === 'both' ? '2 manos' : m === 'right' ? 'Der.' : 'Izq.'}
@@ -579,7 +567,7 @@ export function PracticeView({
           <button
             type="button"
             onClick={onToggleNotation}
-            className="rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+            className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50"
             title="Cambiar entre Do-Re-Mi y C-D-E"
           >
             {notation === 'solfege' ? 'Do·Re·Mi' : 'C·D·E'}
@@ -588,12 +576,12 @@ export function PracticeView({
           <button
             type="button"
             onClick={() => setAllowAnyOctave((v) => !v)}
-            className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition-colors ${
+            className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition-colors ${
               allowAnyOctave
-                ? 'border-amber-500/60 bg-amber-500/20 text-amber-200'
-                : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+                ? 'border-amber-300 bg-amber-50 text-amber-800'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
             }`}
-            title="Permite acertar la nota en cualquier octava (útil al empezar)"
+            title="Permite acertar la nota en cualquier octava"
           >
             {allowAnyOctave ? 'Octava libre' : 'Octava exacta'}
           </button>
@@ -602,20 +590,20 @@ export function PracticeView({
             type="button"
             onClick={toggleExamplePlayback}
             disabled={loading}
-            className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold shadow-xs transition-colors ${
               isPlayingExample
-                ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
-                : 'bg-indigo-500 text-white hover:bg-indigo-400'
+                ? 'bg-amber-500 text-white hover:bg-amber-600'
+                : 'bg-indigo-500 text-white hover:bg-indigo-600'
             }`}
           >
-            {isPlayingExample ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+            {isPlayingExample ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}
             <span>{isPlayingExample ? 'Parar' : 'Escuchar'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => resetPractice()}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs hover:bg-slate-50"
             aria-label="Reiniciar canción"
             title="Reiniciar"
           >
@@ -626,7 +614,7 @@ export function PracticeView({
             <button
               type="button"
               onClick={() => handleZoom(-0.1)}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs hover:bg-slate-50"
               aria-label="Alejar partitura"
             >
               <ZoomOut className="h-4 w-4" />
@@ -634,7 +622,7 @@ export function PracticeView({
             <button
               type="button"
               onClick={() => handleZoom(0.1)}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs hover:bg-slate-50"
               aria-label="Acercar partitura"
             >
               <ZoomIn className="h-4 w-4" />
@@ -644,10 +632,10 @@ export function PracticeView({
           <button
             type="button"
             onClick={onOpenConnect}
-            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
               connection.midiConnected || connection.micActive
-                ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
-                : 'border-sky-500/50 bg-sky-500/15 text-sky-200'
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                : 'border-sky-300 bg-sky-500 text-white hover:bg-sky-600'
             }`}
           >
             {connection.midiConnected ? (
@@ -670,23 +658,23 @@ export function PracticeView({
         </div>
       </header>
 
-      {/* Progress hairline */}
-      <div className="h-1 w-full bg-slate-900">
+      {/* Progress Hairline */}
+      <div className="h-1.5 w-full bg-slate-200/80">
         <div
-          className="h-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-150"
+          className="h-full rounded-r-full bg-gradient-to-r from-sky-500 via-teal-400 to-emerald-400 transition-all duration-200"
           style={{ width: `${progressPct}%` }}
         />
       </div>
 
-      {/* Live feedback strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950 px-3 py-2">
+      {/* Live Encouraging Feedback Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4">
         <div
           key={`${shakeKey}-${feedback.status}`}
-          className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold sm:text-sm ${statusTone}`}
+          className={`flex items-center gap-2 rounded-2xl border px-3.5 py-1.5 text-xs font-bold sm:text-sm ${statusTone}`}
         >
           {feedback.status === 'wrong' && flashWrong !== null ? (
             <>
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-400" />
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
               <span>
                 ¡Ups! Tocaste <strong>{formatMidiNote(flashWrong, notation, true)}</strong> — toca{' '}
                 <strong>{expectedLabels}</strong>
@@ -694,64 +682,64 @@ export function PracticeView({
             </>
           ) : feedback.status === 'correct' ? (
             <>
-              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-              <span>¡Bien! Siguiente: {expectedLabels}</span>
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              <span>¡Muy bien, Camy! Ahora: {expectedLabels}</span>
             </>
           ) : (
             <>
-              <Sparkles className="h-4 w-4 text-sky-400" />
+              <Sparkles className="h-4 w-4 text-sky-500" />
               <span>
-                Toca: <strong className="text-white">{expectedLabels}</strong>
+                Toca: <strong className="text-slate-900">{expectedLabels}</strong>
               </span>
             </>
           )}
         </div>
 
-        <div className="flex items-center gap-3 text-xs text-slate-300">
+        <div className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white/85 px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-xs">
           <span>
-            Aciertos: <strong className="text-emerald-400">{stats.correctHits}</strong>
+            Aciertos: <strong className="text-emerald-600">{stats.correctHits}</strong>
           </span>
           <span>
-            Fallos: <strong className="text-rose-400">{stats.wrongHits}</strong>
+            Fallos: <strong className="text-rose-500">{stats.wrongHits}</strong>
           </span>
           <span>
-            Precisión: <strong className="text-white">{accuracy}%</strong>
+            Precisión: <strong className="text-slate-900">{accuracy}%</strong>
           </span>
-          <label className="hidden cursor-pointer items-center gap-1.5 sm:inline-flex">
+          <label className="hidden cursor-pointer items-center gap-1.5 border-l border-slate-200 pl-3 sm:inline-flex">
             <input
               type="checkbox"
               checked={showKeyNames}
               onChange={(e) => setShowKeyNames(e.target.checked)}
-              className="accent-sky-400"
+              className="accent-sky-500"
             />
             <span>Teclas</span>
           </label>
         </div>
       </div>
 
-      {/* Main sheet music area */}
+      {/* Main Warm-Paper Sheet Music Frame */}
       <div
         ref={scrollRef}
-        className="score-scroll relative mx-2 mb-1 flex-1 overflow-auto rounded-2xl bg-[#fffdf7] shadow-inner sm:mx-3"
+        className="score-scroll relative mx-2.5 mb-2 flex-1 overflow-auto rounded-3xl border border-slate-200/90 bg-[#fffdf8] shadow-[0_8px_30px_rgba(15,23,42,0.06)] sm:mx-4"
       >
         {loading && (
-          <div className="flex h-full items-center justify-center p-8 text-slate-600">
+          <div className="flex h-full items-center justify-center p-8 text-slate-500">
             <div className="text-center">
-              <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-4 border-sky-500 border-t-transparent" />
-              <p className="text-sm font-medium">Cargando partitura…</p>
+              <div className="mx-auto mb-3 h-9 w-9 animate-spin rounded-full border-4 border-sky-500 border-t-transparent" />
+              <p className="text-sm font-semibold">Preparando la partitura…</p>
             </div>
           </div>
         )}
 
         {loadError && (
           <div className="flex h-full items-center justify-center p-8 text-center">
-            <div className="max-w-md rounded-2xl border border-rose-300 bg-rose-50 p-5 text-rose-800">
+            <div className="max-w-md rounded-2xl border border-rose-200 bg-rose-50 p-5 text-rose-800">
               <p className="font-bold">No se pudo abrir esta partitura</p>
               <p className="mt-1 text-sm">{loadError}</p>
               <button
                 type="button"
                 onClick={onBack}
-                className="mt-4 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white"
+                className="mt-4 rounded-xl bg-rose-500 px-4 py-2 text-sm font-bold text-white"
               >
                 Volver a la biblioteca
               </button>
@@ -761,31 +749,35 @@ export function PracticeView({
 
         <div
           ref={containerRef}
-          className="osmd-container min-h-[260px] w-full px-2 py-3 sm:px-4"
+          className="osmd-container min-h-[260px] w-full px-2 py-3 sm:px-5"
         />
 
-        {/* Completion overlay */}
+        {/* Fresh Celebration Overlay */}
         {isFinished && !loading && (
-          <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-sm rounded-3xl border border-emerald-500/40 bg-slate-900 p-6 text-center shadow-2xl">
-              <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-400">
+          <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
+            <div className="w-full max-w-sm rounded-3xl border border-white bg-white p-6 text-center shadow-2xl">
+              <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-300 to-emerald-400 text-white shadow-lg shadow-emerald-200">
                 <Trophy className="h-9 w-9" />
               </div>
-              <h2 className="text-2xl font-bold text-white">¡Canción completada!</h2>
-              <p className="mt-1 text-sm text-slate-400">{entry.title}</p>
+              <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">
+                ¡Bravo, Camy!
+              </h2>
+              <p className="mt-0.5 text-sm font-medium text-slate-500">
+                Completaste <strong>{entry.title}</strong>
+              </p>
 
-              <div className="mt-5 grid grid-cols-3 gap-2 rounded-2xl bg-slate-800/70 p-3 text-center">
+              <div className="mt-5 grid grid-cols-3 gap-2 rounded-2xl bg-slate-50 p-3 text-center ring-1 ring-slate-100">
                 <div>
-                  <p className="text-lg font-bold text-emerald-400">{accuracy}%</p>
-                  <p className="text-[11px] text-slate-400">Precisión</p>
+                  <p className="text-lg font-extrabold text-emerald-600">{accuracy}%</p>
+                  <p className="text-[11px] font-medium text-slate-500">Precisión</p>
                 </div>
                 <div>
-                  <p className="text-lg font-bold text-rose-400">{stats.wrongHits}</p>
-                  <p className="text-[11px] text-slate-400">Fallos</p>
+                  <p className="text-lg font-extrabold text-rose-500">{stats.wrongHits}</p>
+                  <p className="text-[11px] font-medium text-slate-500">Fallos</p>
                 </div>
                 <div>
-                  <p className="text-lg font-bold text-sky-400">{stats.bestStreak}</p>
-                  <p className="text-[11px] text-slate-400">Racha máx.</p>
+                  <p className="text-lg font-extrabold text-sky-600">{stats.bestStreak}</p>
+                  <p className="text-[11px] font-medium text-slate-500">Racha máx.</p>
                 </div>
               </div>
 
@@ -794,7 +786,7 @@ export function PracticeView({
                   <button
                     type="button"
                     onClick={() => onSelectScore(nextEntry)}
-                    className="w-full rounded-xl bg-emerald-500 py-2.5 text-sm font-bold text-slate-950 hover:bg-emerald-400"
+                    className="w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 py-3 text-sm font-bold text-white shadow-md shadow-emerald-200 hover:from-emerald-600 hover:to-teal-600"
                   >
                     Siguiente: {nextEntry.title}
                   </button>
@@ -802,14 +794,14 @@ export function PracticeView({
                 <button
                   type="button"
                   onClick={() => resetPractice()}
-                  className="w-full rounded-xl bg-sky-500 py-2.5 text-sm font-bold text-slate-950 hover:bg-sky-400"
+                  className="w-full rounded-2xl bg-sky-500 py-2.5 text-sm font-bold text-white hover:bg-sky-600"
                 >
                   Tocar otra vez
                 </button>
                 <button
                   type="button"
                   onClick={onBack}
-                  className="w-full rounded-xl border border-slate-700 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-800"
+                  className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"
                 >
                   Volver a la biblioteca
                 </button>
@@ -819,7 +811,7 @@ export function PracticeView({
         )}
       </div>
 
-      {/* Bottom interactive piano keyboard */}
+      {/* Tactile 3D Interactive Piano Keyboard */}
       <PianoKeyboard
         minMidi={entry.minMidi}
         maxMidi={entry.maxMidi}

@@ -71,7 +71,7 @@ export function ImportModal({ open, onClose, externalSources, onImported }: Impo
           key: 'Variable',
           timeSignature: '—',
           tempo: 90,
-          description: 'Partitura MusicXML comprimida guardada localmente en el dispositivo.',
+          description: 'Partitura MusicXML comprimida guardada localmente en tu iPad.',
           file: `idb://${id}`,
           license: 'Archivo del usuario',
           source: 'Importación local',
@@ -139,27 +139,31 @@ export function ImportModal({ open, onClose, externalSources, onImported }: Impo
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Importar partituras gratuitas"
       onClick={onClose}
     >
       <div
-        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-6"
+        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-7"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-5 flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-white sm:text-xl">Añadir partituras gratis</h2>
-            <p className="text-xs text-slate-400 sm:text-sm">
-              Importa cualquier archivo .musicxml, .mxl o .mid y se guardará solo en tu iPad.
+            <h2 className="text-xl font-extrabold tracking-tight text-slate-900">
+              Añadir partituras gratis
+            </h2>
+            <p className="mt-0.5 text-sm text-slate-500">
+              Importa cualquier archivo <code className="rounded bg-slate-100 px-1 text-slate-700">.musicxml</code>,{' '}
+              <code className="rounded bg-slate-100 px-1 text-slate-700">.mxl</code> o{' '}
+              <code className="rounded bg-slate-100 px-1 text-slate-700">.mid</code> y se guardará en el iPad de Camy.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-xl p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
             aria-label="Cerrar"
           >
             <X className="h-5 w-5" />
@@ -179,10 +183,10 @@ export function ImportModal({ open, onClose, externalSources, onImported }: Impo
             if (f) void handleFile(f);
           }}
           onClick={() => inputRef.current?.click()}
-          className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition-colors ${
+          className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition-all ${
             dragging
-              ? 'border-sky-400 bg-sky-500/15'
-              : 'border-slate-700 bg-slate-800/40 hover:border-sky-500/60 hover:bg-slate-800/70'
+              ? 'border-sky-500 bg-sky-50'
+              : 'border-slate-300 bg-slate-50/70 hover:border-sky-400 hover:bg-sky-50/40'
           }`}
         >
           <input
@@ -196,24 +200,26 @@ export function ImportModal({ open, onClose, externalSources, onImported }: Impo
               e.target.value = '';
             }}
           />
-          <div className="mb-3 rounded-2xl bg-sky-500/15 p-3 text-sky-400">
+          <div className="mb-3 rounded-2xl bg-sky-100 p-3.5 text-sky-600 shadow-xs">
             {busy ? <FileMusic className="h-7 w-7 animate-pulse" /> : <Upload className="h-7 w-7" />}
           </div>
-          <p className="font-semibold text-white">
+          <p className="text-sm font-bold text-slate-900">
             {busy ? 'Procesando partitura…' : 'Toca aquí o arrastra un archivo de partitura'}
           </p>
-          <p className="mt-1 text-xs text-slate-400">
-            Admite MusicXML (`.musicxml`, `.mxl`, `.xml`) y MIDI (`.mid`)
+          <p className="mt-1 text-xs text-slate-500">
+            Los archivos MIDI se convierten automáticamente a pentagrama
           </p>
         </div>
 
         {error && (
-          <div className="mt-3 rounded-xl bg-rose-500/15 px-3 py-2 text-xs text-rose-200">{error}</div>
+          <div className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 ring-1 ring-rose-200">
+            {error}
+          </div>
         )}
 
         <div className="mt-6">
-          <h3 className="mb-2.5 text-sm font-semibold text-slate-200">
-            Bibliotecas gratuitas y legales para descargar más partituras
+          <h3 className="mb-3 text-sm font-bold text-slate-800">
+            Bibliotecas gratuitas y legales para descargar más canciones
           </h3>
           <div className="grid gap-2.5 sm:grid-cols-2">
             {externalSources.map((src) => (
@@ -222,15 +228,15 @@ export function ImportModal({ open, onClose, externalSources, onImported }: Impo
                 href={src.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group rounded-xl border border-slate-700/80 bg-slate-800/50 p-3 transition-colors hover:border-sky-500/50 hover:bg-slate-800"
+                className="group rounded-2xl border border-slate-200 bg-slate-50/60 p-3.5 transition-all hover:border-sky-300 hover:bg-sky-50/50 hover:shadow-xs"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-sky-300 group-hover:text-sky-200">
+                  <span className="text-sm font-bold text-sky-700 group-hover:text-sky-600">
                     {src.name}
                   </span>
-                  <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+                  <ExternalLink className="h-3.5 w-3.5 text-slate-400 group-hover:text-sky-500" />
                 </div>
-                <p className="mt-1 text-xs text-slate-400">{src.description}</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">{src.description}</p>
               </a>
             ))}
           </div>
