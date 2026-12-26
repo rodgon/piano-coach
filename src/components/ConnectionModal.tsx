@@ -117,7 +117,7 @@ export function ConnectionModal({
 
             <ol className="mt-3 space-y-1.5 border-t border-sky-200/70 pt-3 text-xs leading-relaxed text-slate-600">
               <li>
-                <strong className="text-slate-800">En el Roland FP-10:</strong> enciéndelo (viene preparado para Bluetooth MIDI por defecto).
+                <strong className="text-slate-800">En el Roland FP-10:</strong> enciéndelo; si el Bluetooth estuviera apagado, mantén pulsado <kbd className="rounded bg-white px-1.5 py-0.5 text-[11px] ring-1 ring-slate-200">Function</kbd> + <kbd className="rounded bg-white px-1.5 py-0.5 text-[11px] ring-1 ring-slate-200">Do#7</kbd>. <strong>No</strong> lo emparejes desde <em>Ajustes → Bluetooth</em> del iPad.
               </li>
               <li>
                 <strong className="text-slate-800">En iPad:</strong> abre esta web en la app <strong>Web MIDI Browser</strong> (App Store), toca el icono Bluetooth arriba a la derecha, selecciona <strong>FP-10</strong> y pulsa <em>Conectar MIDI</em>.

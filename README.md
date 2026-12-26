@@ -1,29 +1,31 @@
-# Piano Coach — Partituras Interactivas para iPad y Roland FP-10
+# Camy Piano — Partituras Interactivas para iPad y Roland FP-10
 
 Aplicación web (PWA) gratuita y *local-first* diseñada para aprender piano desde nivel inicial en **iPad** con un **Roland FP-10**:
 
+- **URL pública (GitHub Pages HTTPS):** https://rodgon.github.io/piano-coach/
 - **Biblioteca gratuita integrada (15 partituras validadas en MusicXML):** ejercicios de 5 dedos, escala de Do Mayor, primeros acordes, *Estrellita*, *Oda a la Alegría* (fácil y 2 manos), *Fray Santiago*, *María Tenía un Corderito*, *A la Luz de la Luna*, *Jingle Bells*, *Noche de Paz*, *Canción de Cuna (Brahms)*, *Minueto en Sol Mayor (Bach/Petzold)*, *Para Elisa (tema)* y *Preludio en Do Mayor (BWV 846)*.
-- **Importador ilimitado de partituras gratis:** arrastra o elige archivos `.musicxml`, `.mxl`, `.xml` o `.mid` (los MIDI se convierten automáticamente a partitura en el navegador y se guardan en el iPad con `IndexedDB`). Incluye enlaces directos a **OpenScore**, **KernScores**, **The Mutopia Project** y **PDMX**.
-- **Corrección instantánea en rojo y verde:** Modo Espera (*Wait-for-me*) con resaltado en el pentagrama y en el teclado táctil inferior, selector de manos (**2 manos / Der. / Izq.**), notación **Do·Re·Mi** / **C·D·E**, **octava libre** opcional y botón **Escuchar** (pausa el micrófono para evitar eco).
+- **Buscador online + importador de partituras gratis:** busca y añade en 1 toque partituras `.mxl` públicas (`musetrainer/library`), o importa cualquier archivo `.musicxml`, `.mxl`, `.xml` o `.mid` (los MIDI se convierten automáticamente a pentagrama). Todo se guarda en `IndexedDB` del dispositivo actual (no hay sincronización automática entre PC e iPad).
+- **Corrección instantánea en rojo y verde:** Modo Espera (*Wait-for-me*) con resaltado en el pentagrama y en el teclado táctil 3D, evaluación síncrona de **notas dobles, acordes y dos manos a la vez**, selector de manos (**2 manos / Der. / Izq.**), notación **Do·Re·Mi** / **C·D·E**, **octava libre** opcional y botón **Escuchar** (pausa el micrófono para evitar eco).
 
 ## Cómo conectar tu Roland FP-10 al iPad
 
 ### Opción 1 (Recomendada): Bluetooth MIDI (precisión 100%, incluso con auriculares)
 Safari de iPadOS no soporta Web MIDI de forma nativa. Para usar el Bluetooth MIDI integrado del Roland FP-10 en iPad:
-1. Enciende el **Roland FP-10** (viene con Bluetooth MIDI listo por defecto).
-2. Instala **Web MIDI Browser** en el iPad desde la App Store.
-3. Abre la URL HTTPS de Piano Coach dentro de *Web MIDI Browser*.
-4. Pulsa el icono de Bluetooth arriba a la derecha en *Web MIDI Browser*, selecciona **FP-10** y dentro de la app toca **Conectar → Conectar MIDI**.
+1. Enciende el **Roland FP-10**. Si Bluetooth estuviera apagado, mantén pulsado **`[FUNCTION]`** + tecla negra **`Do#7`** (nota: `Re7` lo apaga).
+2. **Importante:** *no* emparejes el FP-10 en *Ajustes → Bluetooth* del iPad (si aparece allí, pulsa `(i)` → *Omitir este dispositivo*).
+3. Instala **Web MIDI Browser** *(de Takashi Mizuhiki)* en la App Store.
+4. Abre `https://rodgon.github.io/piano-coach/` dentro de *Web MIDI Browser*.
+5. Toca el icono de Bluetooth arriba a la derecha en *Web MIDI Browser*, selecciona **FP-10** y en la app pulsa **`Conectar FP-10 → Conectar MIDI`**.
 
 *(En un ordenador con Chrome o Edge puedes conectar el FP-10 directamente por cable USB-B o Bluetooth.)*
 
 ### Opción 2 (Sin instalar apps): Micrófono del iPad en Safari
-1. Usa los **altavoces** del Roland FP-10 (con auriculares el micrófono no puede oír el piano).
+1. Usa los **altavoces** del Roland FP-10 (con auriculares el micrófono no oye el piano).
 2. Apoya el iPad en el atril del FP-10.
-3. Pulsa **Conectar → Activar Mic** (la app desactiva filtros de voz `echoCancellation`/`noiseSuppression`/`autoGainControl` y aplica detección espectral armónica calibrada a 440 Hz).
-4. Si hay ruido de fondo, pulsa **Calibrar ruido** o ajusta el control de sensibilidad.
+3. Pulsa **`Conectar FP-10 → Activar Mic`** (desactiva filtros de voz `echoCancellation`/`noiseSuppression`/`autoGainControl` y aplica detección espectral armónica calibrada a 440 Hz con respaldo automático a `ScriptProcessorNode`).
+4. Observa la barrita de volumen en vivo y el indicador **`Oído: …`**; si hay ruido de fondo usa **Calibrar ruido** (o **Reiniciar** para volver al valor por defecto).
 
-> **Importante:** en iPad, el micrófono y `AudioWorklet` requieren **HTTPS**. Puedes publicar la carpeta `dist/` gratis en **Cloudflare Pages**, **GitHub Pages** o **Netlify**, y en el iPad usar *Compartir → Añadir a pantalla de inicio* para abrirlo a pantalla completa como app.
+> **Tip:** en Safari pulsa *Compartir → Añadir a pantalla de inicio* para abrir **Camy Piano** a pantalla completa. Ten en cuenta que Safari y *Web MIDI Browser* mantienen almacenamientos `IndexedDB` separados.
 
 ## Comandos de desarrollo
 

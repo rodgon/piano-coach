@@ -109,11 +109,18 @@ function renderMeasureVoice(
     const nextStart = i + 1 < starts.length ? starts[i + 1] : end;
     const maxAllowed = Math.max(1, nextStart - cursor);
     const group = byStart.get(s)!;
-    const rawDur = Math.max(1, Math.min(maxAllowed, group[0].durDiv));
+    // Deduplicate identical MIDI pitches starting at the exact same division (common in multi-track MIDIs)
+    const seenMidis = new Set<number>();
+    const uniqueGroup = group.filter((n) => {
+      if (seenMidis.has(n.midi)) return false;
+      seenMidis.add(n.midi);
+      return true;
+    });
+    const rawDur = Math.max(1, Math.min(maxAllowed, uniqueGroup[0].durDiv));
     const chunks = splitDivisions(rawDur);
     // Use first chunk cleanly and fill remainder with rests if needed
     const used = chunks[0];
-    group.forEach((n, idx) => {
+    uniqueGroup.forEach((n, idx) => {
       lines.push(renderNote(n.midi, used, staff, voice, idx > 0));
     });
     cursor += used;
