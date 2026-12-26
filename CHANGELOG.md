@@ -2,6 +2,33 @@
 
 Historial de todo lo construido, corregido y verificado en el proyecto (`/datos/Desarrollos_IA/piano-coach`, publicado en https://rodgon.github.io/piano-coach/).
 
+## [2026-12-26] — Bucle de auditoría multi-pasada (0 bugs) y catálogo de 156 partituras
+
+### Catálogo ampliado (+141 partituras → 156 totales, 0 errores MusicXML)
+- **Modularización del generador (`scripts/`):** `catalog_core.py`, `catalog_ejercicios.py`, `catalog_populares.py`, `catalog_clasicas.py` y `build_catalog.py`.
+- **`Ejercicios`: 52** | **`Populares`: 52** | **`Clásicas`: 52** (todas validadas con `validate_scores.py` y auditoría de `dist/scores/catalog.json`).
+- **Paginación y rendimiento (`LibraryView.tsx`):** renderizado en lotes de 24 tarjetas (*Mostrar más*), `React.memo`, conteo `O(N+P)` y accesibilidad corregida (sin `<button>` anidados).
+
+### Auditoría continua en paralelo (4 pasadas con auditores limpios independientes)
+- **Pasada 1 (3 auditores en paralelo):** corregidos 35 hallazgos reales:
+  - `ImportModal.tsx`: eliminado bucle infinito de reintento ante error de red, añadido botón *Reintentar*, `Escape`, safe-area y prevención de duplicados.
+  - `PracticeView.tsx`: lectura de altura real (`sn.Pitch.getHalfTone()`) inmune a marcas `8va`/`8vb`, duración correcta en **Escuchar** (antes truncaba blancas/redondas a negras), guardas en partituras vacías/solo silencios, `osmd.AutoResizeEnabled = false` al desmontar, preservación de colores en acordes parciales al hacer zoom, rango dinámico real del teclado desde OSMD y `role="dialog"` en overlay final.
+  - `PianoKeyboard.tsx`: `onPointerLeave` (sin teclas pegadas al deslizar el dedo en iPad) y `overflow-x-auto` con ancho mínimo táctil.
+  - `micDetector.ts` + `pitch-capture.js`: supresión de re-disparo en notas sostenidas, desconexión completa del `AudioWorklet` al pasar a `ScriptProcessorNode`, guarda `startEpoch` ante carreras `start()`/`stop()`, limpieza total de buffers y soporte real cuando `sampleRate < 22050 Hz`.
+  - `webMidi.ts`: parser completo de paquetes MIDI multipaquete (BLE-MIDI / CoreMIDI) y *running status*.
+  - `fft.ts`: supresión estricta de vecinos y corrección de bypass de sub-octava.
+  - `practiceEngine.ts`: `matchedInputMidis` para evitar que una misma tecla resuelva dos notas de octava en modo *Octava libre*.
+  - `synthPlayer.ts`: limpieza de nodos en `playSoftErrorCue()`/`stopSequence()` y cálculo exacto de duración total.
+  - `midiToMusicXml.ts`: sin `RangeError` en MIDIs grandes, soporte de compases cortos (`3/16`), saneo de caracteres de control XML, `Number.isFinite` en tempo y detección real de `'left'`/`'right'`/`'both'`.
+  - `scoreStorage.ts`: conexión singleton `IDBDatabase`, `onversionchange`/`onclose`/`onblocked` y `tx.onabort` en todas las transacciones.
+  - `onlineLibrary.ts`: ID determinista sin duplicados, validación de cabecera ZIP (`PK`) y raíz MusicXML, fallback a caché obsoleta ante rate-limit 403/429 y validación `https:`.
+  - `sw.js` (`camy-piano-v5`) + `manifest.webmanifest` + `index.html`: guarda `res.ok`, fallback offline seguro, *stale-while-revalidate* para partituras/worklet y `purpose` de iconos separado.
+- **Pasada 2 (3 auditores limpios):** *Storage & PWA* → **`0 REAL BUGS FOUND`**. Corregidos 9 hallazgos sutiles restantes (`flashWrong` cancelado por funciones inline en `App.tsx`, `osmdRef` antes de `load()`, `Importadas` contado doble en `LibraryView`, `matchedInputMidis` omitido en rama de fallo, `0xFE` Active Sensing intercalado en `webMidi.ts`, carrera en `start()` de `micDetector.ts`, `subIsCandidate` en `fft.ts`, spinner en `ImportModal` con StrictMode y estado `Añadida` tras borrado).
+- **Pasada 3 (2 auditores limpios):** *UI & OSMD* → **`0 REAL BUGS FOUND`**. Corregida la última condición de carrera de `localWorklet` en `micDetector.ts`.
+- **Pasada 4–5 (auditoría final sobre `micDetector.ts`):** añadidas guardas `!this.active || this.paused` en `onaudioprocess`, `ingestSamples` y bucle `for (const d of detected)` para impedir re-entradas si un callback llama a `stop()`. Resultado final: **0 bugs reales en todo el proyecto.**
+
+---
+
 ## [2026-12-26] — Auditoría final, corrección MIDI y documentación
 
 ### Revisión y ajustes

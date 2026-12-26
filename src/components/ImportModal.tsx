@@ -26,6 +26,7 @@ interface ImportModalProps {
   open: boolean;
   onClose: () => void;
   externalSources: ExternalSource[];
+  importedIds: Set<string>;
   onImported: (entry: CatalogEntry) => void;
 }
 
@@ -39,7 +40,7 @@ const QUICK_CHIPS = [
   'River Flows in You',
 ];
 
-export function ImportModal({ open, onClose, externalSources, onImported }: ImportModalProps) {
+export function ImportModal({ open, onClose, externalSources, importedIds, onImported }: ImportModalProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [tab, setTab] = useState<'search' | 'upload'>('search');
   const [dragging, setDragging] = useState(false);
@@ -52,17 +53,50 @@ export function ImportModal({ open, onClose, externalSources, onImported }: Impo
   const [loadingOnline, setLoadingOnline] = useState(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [addedIds, setAddedIds] = useState<Set<string>>(() => new Set());
+  const [retryCount, setRetryCount] = useState(0);
+  const fetchedOnlineRef = useRef(false);
+
+  // Clear stale error when reopening or switching tabs
+  useEffect(() => {
+    if (open) setError(null);
+  }, [open, tab]);
+
+  // Escape key closes modal
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   useEffect(() => {
-    if (!open || tab !== 'search' || onlineItems.length > 0 || loadingOnline) return;
+    if (!open || tab !== 'search') return;
+    if (fetchedOnlineRef.current && retryCount === 0) return;
+    let cancelled = false;
     setLoadingOnline(true);
     setOnlineError(null);
-    fetchOnlineCatalog()
-      .then((items) => setOnlineItems(items))
-      .catch((err) => setOnlineError(err instanceof Error ? err.message : 'No se pudo cargar el catálogo online.'))
-      .finally(() => setLoadingOnline(false));
-  }, [open, tab, onlineItems.length, loadingOnline]);
+    fetchOnlineCatalog(retryCount > 0)
+      .then((items) => {
+        if (!cancelled) {
+          fetchedOnlineRef.current = true;
+          setOnlineItems(items);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setOnlineError(err instanceof Error ? err.message : 'No se pudo cargar el catálogo online.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingOnline(false);
+      });
+    return () => {
+      cancelled = true;
+      setLoadingOnline(false);
+    };
+  }, [open, tab, retryCount]);
 
   const results = useMemo(() => searchOnlineItems(onlineItems, searchQuery), [onlineItems, searchQuery]);
   const copyrightHint = useMemo(() => isLikelyCopyrightedQuery(searchQuery), [searchQuery]);
@@ -75,7 +109,6 @@ export function ImportModal({ open, onClose, externalSources, onImported }: Impo
     setDownloadingId(item.id);
     try {
       const entry = await downloadAndImportOnlineScore(item);
-      setAddedIds((prev) => new Set(prev).add(item.id));
       onImported(entry);
       onClose();
     } catch (err) {
@@ -209,6 +242,12 @@ export function ImportModal({ open, onClose, externalSources, onImported }: Impo
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm"
+      style={{
+        paddingTop: 'max(1rem, var(--safe-top))',
+        paddingBottom: 'max(1rem, var(--safe-bottom))',
+        paddingLeft: 'max(1rem, var(--safe-left))',
+        paddingRight: 'max(1rem, var(--safe-right))',
+      }}
       role="dialog"
       aria-modal="true"
       aria-label="Buscar o importar partituras gratis"
@@ -315,8 +354,15 @@ export function ImportModal({ open, onClose, externalSources, onImported }: Impo
               )}
 
               {onlineError && (
-                <div className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">
-                  {onlineError}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">
+                  <span>{onlineError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setRetryCount((c) => c + 1)}
+                    className="rounded-lg bg-amber-200/80 px-2.5 py-1 font-bold text-amber-900 hover:bg-amber-300"
+                  >
+                    Reintentar
+                  </button>
                 </div>
               )}
 
@@ -336,7 +382,7 @@ export function ImportModal({ open, onClose, externalSources, onImported }: Impo
                   <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
                     {results.map((item) => {
                       const isAdding = downloadingId === item.id;
-                      const isAdded = addedIds.has(item.id);
+                      const isAdded = importedIds.has(`online-saved-${item.id}`);
                       return (
                         <div
                           key={item.id}
@@ -350,7 +396,7 @@ export function ImportModal({ open, onClose, externalSources, onImported }: Impo
                           </div>
                           <button
                             type="button"
-                            disabled={isAdding}
+                            disabled={isAdding || isAdded}
                             onClick={() => void handleDownloadOnline(item)}
                             className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
                               isAdded

@@ -17,6 +17,7 @@ export function createInitialFeedback(expectedMidis: number[] = []): StepFeedbac
   return {
     status: 'idle',
     matchedMidis: [],
+    matchedInputMidis: [],
     wrongMidis: [],
     expectedMidis: uniqueSorted(expectedMidis),
     lastPlayedMidi: null,
@@ -74,20 +75,25 @@ export function evaluatePlayedNote(
 
   const startedAt = prevStats.startedAt ?? now;
   const matchedSet = new Set(prevFeedback.matchedMidis);
+  const matchedInputSet = new Set(prevFeedback.matchedInputMidis ?? prevFeedback.matchedMidis);
   const wrongSet = new Set(prevFeedback.wrongMidis);
 
+  // If allowAnyOctave is true, don't let the exact same physical key satisfy two octave-equivalent targets
+  const inputAlreadyUsed = allowAnyOctave && matchedInputSet.has(playedMidi);
+
   // Find an unmatched expected note that matches the played key
-  const matchedTarget = expectedMidis.find(
-    (exp) => !matchedSet.has(exp) && pitchesMatch(playedMidi, exp, allowAnyOctave),
-  );
+  const matchedTarget = inputAlreadyUsed
+    ? undefined
+    : expectedMidis.find((exp) => !matchedSet.has(exp) && pitchesMatch(playedMidi, exp, allowAnyOctave));
   // Or if it matches an already-matched note in a chord, ignore without penalizing
   const alreadyMatched =
     matchedTarget === undefined &&
-    expectedMidis.some((exp) => matchedSet.has(exp) && pitchesMatch(playedMidi, exp, allowAnyOctave));
+    (inputAlreadyUsed ||
+      expectedMidis.some((exp) => matchedSet.has(exp) && pitchesMatch(playedMidi, exp, allowAnyOctave)));
 
   if (matchedTarget !== undefined) {
     matchedSet.add(matchedTarget);
-    // Clear wrong marks on retry success
+    matchedInputSet.add(playedMidi);
     const newCorrect = prevStats.correctHits + 1;
     const newStreak = prevStats.streak + 1;
     const bestStreak = Math.max(prevStats.bestStreak, newStreak);
@@ -98,6 +104,7 @@ export function evaluatePlayedNote(
       feedback: {
         status: allMatched ? 'correct' : 'partial',
         matchedMidis: uniqueSorted([...matchedSet]),
+        matchedInputMidis: uniqueSorted([...matchedInputSet]),
         wrongMidis: allMatched ? [] : uniqueSorted([...wrongSet]),
         expectedMidis,
         lastPlayedMidi: playedMidi,
@@ -135,6 +142,7 @@ export function evaluatePlayedNote(
     feedback: {
       status: 'wrong',
       matchedMidis: uniqueSorted([...matchedSet]),
+      matchedInputMidis: uniqueSorted([...matchedInputSet]),
       wrongMidis: uniqueSorted([...wrongSet]),
       expectedMidis,
       lastPlayedMidi: playedMidi,

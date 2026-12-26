@@ -28,10 +28,12 @@ const DUR_NAMES: Record<number, { type: string; dot: boolean }> = {
 
 function escapeXml(value: string): string {
   return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
 }
 
 function splitDivisions(divs: number): number[] {
@@ -60,8 +62,9 @@ function renderNote(midi: number | null, dur: number, staff: number, voice: numb
   if (midi === null) {
     parts.push('        <rest/>');
   } else {
-    const pc = ((midi % 12) + 12) % 12;
-    const oct = Math.floor(midi / 12) - 1;
+    const clamped = Math.max(21, Math.min(108, midi));
+    const pc = ((clamped % 12) + 12) % 12;
+    const oct = Math.floor(clamped / 12) - 1;
     const { step, alter } = PITCH_STEPS[pc];
     parts.push('        <pitch>');
     parts.push(`          <step>${step}</step>`);
@@ -85,7 +88,6 @@ function renderMeasureVoice(
   staff: number,
   voice: number,
 ): string {
-  // Group notes that start at the same quantized division (chords)
   const byStart = new Map<number, SimpleNote[]>();
   for (const n of notes) {
     const s = Math.max(measureStartDiv, Math.min(measureStartDiv + measureLenDiv - 1, n.startDiv));
@@ -109,16 +111,15 @@ function renderMeasureVoice(
     const nextStart = i + 1 < starts.length ? starts[i + 1] : end;
     const maxAllowed = Math.max(1, nextStart - cursor);
     const group = byStart.get(s)!;
-    // Deduplicate identical MIDI pitches starting at the exact same division (common in multi-track MIDIs)
     const seenMidis = new Set<number>();
     const uniqueGroup = group.filter((n) => {
       if (seenMidis.has(n.midi)) return false;
       seenMidis.add(n.midi);
       return true;
     });
-    const rawDur = Math.max(1, Math.min(maxAllowed, uniqueGroup[0].durDiv));
+    const maxDurInGroup = Math.max(...uniqueGroup.map((n) => n.durDiv));
+    const rawDur = Math.max(1, Math.min(maxAllowed, maxDurInGroup));
     const chunks = splitDivisions(rawDur);
-    // Use first chunk cleanly and fill remainder with rests if needed
     const used = chunks[0];
     uniqueGroup.forEach((n, idx) => {
       lines.push(renderNote(n.midi, used, staff, voice, idx > 0));
@@ -156,42 +157,59 @@ export interface MidiImportResult {
 export function convertMidiBufferToMusicXml(buffer: ArrayBuffer, fallbackTitle: string): MidiImportResult {
   const midi = new Midi(buffer);
   const divisions = 4; // 16th-note quantization
-  const tempo = Math.max(40, Math.min(200, Math.round(midi.header.tempos[0]?.bpm ?? 92)));
+  const rawBpm = midi.header.tempos[0]?.bpm;
+  const tempo = Math.max(40, Math.min(200, Math.round(Number.isFinite(rawBpm) ? rawBpm! : 92)));
   const ts = midi.header.timeSignatures[0]?.timeSignature ?? [4, 4];
-  const beats = ts[0] || 4;
-  const beatType = ts[1] || 4;
-  const measureLenDiv = Math.max(4, Math.round(divisions * beats * (4 / beatType)));
-  const ppq = midi.header.ppq || 480;
+  const beats = Math.max(1, Math.round(ts[0] || 4));
+  const beatType = Math.max(1, Math.round(ts[1] || 4));
+  const measureLenDiv = Math.max(1, Math.round(divisions * beats * (4 / beatType)));
+  const ppq = midi.header.ppq > 0 ? midi.header.ppq : 480;
 
-  const rhNotes: SimpleNote[] = [];
-  const lhNotes: SimpleNote[] = [];
-  let minMidi = 108;
-  let maxMidi = 21;
+  const rhAll: SimpleNote[] = [];
+  const lhAll: SimpleNote[] = [];
 
   const allTracks = midi.tracks.filter((t) => t.notes.length > 0 && !t.instrument.percussion);
   if (allTracks.length === 0) {
     throw new Error('El archivo MIDI no contiene notas de piano reproducibles.');
   }
 
+  let maxEndDiv = measureLenDiv;
   for (const track of allTracks) {
     for (const n of track.notes) {
+      const clampedMidi = Math.max(21, Math.min(108, Math.round(n.midi)));
       const startDiv = Math.max(0, Math.round((n.ticks / ppq) * divisions));
       const durDiv = Math.max(1, Math.round((n.durationTicks / ppq) * divisions));
-      const item: SimpleNote = { midi: n.midi, startDiv, durDiv };
-      if (n.midi < minMidi) minMidi = n.midi;
-      if (n.midi > maxMidi) maxMidi = n.midi;
-      if (n.midi >= 60) rhNotes.push(item);
-      else lhNotes.push(item);
+      const item: SimpleNote = { midi: clampedMidi, startDiv, durDiv };
+      if (startDiv + durDiv > maxEndDiv) {
+        maxEndDiv = startDiv + durDiv;
+      }
+      if (clampedMidi >= 60) rhAll.push(item);
+      else lhAll.push(item);
     }
   }
 
-  const maxEndDiv = Math.max(
-    measureLenDiv,
-    ...[...rhNotes, ...lhNotes].map((n) => n.startDiv + n.durDiv),
-  );
-  // Cap to 120 measures so gigantic files don't freeze iPad Safari rendering
   const measureCount = Math.min(120, Math.max(1, Math.ceil(maxEndDiv / measureLenDiv)));
+  const maxAllowedStart = measureCount * measureLenDiv;
+  const rhNotes = rhAll.filter((n) => n.startDiv < maxAllowedStart);
+  const lhNotes = lhAll.filter((n) => n.startDiv < maxAllowedStart);
+
+  let minMidi = Infinity;
+  let maxMidi = -Infinity;
+  for (const n of rhNotes) {
+    if (n.midi < minMidi) minMidi = n.midi;
+    if (n.midi > maxMidi) maxMidi = n.midi;
+  }
+  for (const n of lhNotes) {
+    if (n.midi < minMidi) minMidi = n.midi;
+    if (n.midi > maxMidi) maxMidi = n.midi;
+  }
+  if (!Number.isFinite(minMidi)) {
+    minMidi = 60;
+    maxMidi = 60;
+  }
+
   const hasLh = lhNotes.length > 0;
+  const hasRh = rhNotes.length > 0;
   const title = (midi.name || fallbackTitle || 'Partitura importada').trim();
 
   const lines: string[] = [
@@ -247,6 +265,7 @@ export function convertMidiBufferToMusicXml(buffer: ArrayBuffer, fallbackTitle: 
   lines.push('  </part>');
   lines.push('</score-partwise>');
 
+  const estDurationSec = Math.round(((measureCount * beats * (4 / beatType)) / tempo) * 60);
   return {
     musicXml: lines.join('\n'),
     title,
@@ -256,9 +275,9 @@ export function convertMidiBufferToMusicXml(buffer: ArrayBuffer, fallbackTitle: 
     noteCount: rhNotes.length + lhNotes.length,
     rhNoteCount: rhNotes.length,
     lhNoteCount: lhNotes.length,
-    minMidi: rhNotes.length + lhNotes.length > 0 ? minMidi : 60,
-    maxMidi: rhNotes.length + lhNotes.length > 0 ? maxMidi : 60,
-    durationSec: Math.round(midi.duration || (measureCount * beats * 60) / tempo),
-    hands: hasLh ? 'both' : 'right',
+    minMidi,
+    maxMidi,
+    durationSec: estDurationSec,
+    hands: hasRh && hasLh ? 'both' : hasLh ? 'left' : 'right',
   };
 }

@@ -13,14 +13,14 @@ export interface MicSnapshot {
 
 const TARGET_SAMPLE_RATE = 22050;
 const FFT_SIZE = 4096;
-const HOP_SIZE = 512; // ~23 ms hop at 22,050 Hz
+const HOP_SIZE = 512;
 const DEFAULT_NOISE_FLOOR = 0.004;
 
 /**
  * iPadOS-safe microphone pitch detector calibrated for digital pianos (Roland FP-10, A4 = 440 Hz).
  * - Disables voice DSP filters so Safari preserves piano harmonics.
- * - Uses AudioWorklet downsampling with automatic ScriptProcessorNode fallback for iPadOS quirks.
- * - Caps ambient noise calibration safely so calibration never silences normal piano playing.
+ * - Uses AudioWorklet downsampling with clean detachment & automatic ScriptProcessorNode fallback.
+ * - Guards async start()/stop() races via epoch counter and handles native rates < 22,050 Hz.
  */
 export class MicrophonePitchDetector {
   private callbacks: NoteInputCallbacks;
@@ -32,6 +32,9 @@ export class MicrophonePitchDetector {
   private silentGain: GainNode | null = null;
   private fallbackTimer: number | null = null;
   private gotWorkletSamples = false;
+  private startEpoch = 0;
+
+  private effectiveSampleRate = TARGET_SAMPLE_RATE;
 
   // Resampler state for ScriptProcessor fallback
   private fbPhase = 0;
@@ -52,7 +55,7 @@ export class MicrophonePitchDetector {
   private lastLevelEmit = 0;
 
   private expectedMidis: number[] = [];
-  private sensitivity = 0.75; // 0.1..1 (higher = more sensitive)
+  private sensitivity = 0.75;
   private noiseFloor = DEFAULT_NOISE_FLOOR;
   private active = false;
   private paused = false;
@@ -62,11 +65,9 @@ export class MicrophonePitchDetector {
   private lastHeardMidi: number | null = null;
   private lastHeardAt = 0;
 
-  // Debounce repeated triggers of the same ringing piano key
   private lastTriggerByMidi = new Map<number, number>();
   private lastAnyTriggerAt = 0;
 
-  // Ambient calibration accumulator
   private calibratingUntil = 0;
   private calibrationPeaks: number[] = [];
 
@@ -121,6 +122,24 @@ export class MicrophonePitchDetector {
     this.calibratingUntil = performance.now() + durationMs;
   }
 
+  private resetBuffers(): void {
+    this.ring.fill(0);
+    this.ringWrite = 0;
+    this.samplesSinceAnalysis = 0;
+    this.prevRms = 0;
+    this.fbPhase = 0;
+    this.fbSum = 0;
+    this.fbCount = 0;
+    this.fbWrite = 0;
+    this.lastTriggerByMidi.clear();
+    this.lastAnyTriggerAt = 0;
+    this.calibratingUntil = 0;
+    this.calibrationPeaks = [];
+    this.lastHeardMidi = null;
+    this.lastHeardAt = 0;
+    this.effectiveSampleRate = TARGET_SAMPLE_RATE;
+  }
+
   async start(): Promise<MicSnapshot> {
     if (this.active) {
       this.setPaused(false);
@@ -135,12 +154,17 @@ export class MicrophonePitchDetector {
       return this.getSnapshot();
     }
 
+    const epoch = ++this.startEpoch;
+    let localStream: MediaStream | null = null;
+    let localCtx: AudioContext | null = null;
+    let localWorklet: AudioWorkletNode | null = null;
+
     try {
       this.error = null;
-      this.lastHeardMidi = null;
-      // Avoid forcing channelCount on iPadOS (multi-mic beamforming can drop gain)
+      this.resetBuffers();
+
       try {
-        this.stream = await navigator.mediaDevices.getUserMedia({
+        localStream = await navigator.mediaDevices.getUserMedia({
           audio: {
             echoCancellation: false,
             noiseSuppression: false,
@@ -149,58 +173,84 @@ export class MicrophonePitchDetector {
           video: false,
         });
       } catch {
-        this.stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      }
+
+      if (epoch !== this.startEpoch) {
+        localStream.getTracks().forEach((t) => t.stop());
+        return this.getSnapshot();
       }
 
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.audioCtx = new AudioCtx();
-      this.audioCtx.onstatechange = () => {
+      localCtx = new AudioCtx();
+      localCtx.onstatechange = () => {
         if (
-          this.audioCtx &&
-          (this.audioCtx.state === 'suspended' || (this.audioCtx.state as string) === 'interrupted')
+          this.audioCtx === localCtx &&
+          localCtx &&
+          (localCtx.state === 'suspended' || (localCtx.state as string) === 'interrupted')
         ) {
-          void this.audioCtx.resume().catch(() => {});
+          void localCtx.resume().catch(() => {});
         }
       };
 
-      if (this.audioCtx.state !== 'running') {
-        await this.audioCtx.resume();
+      if (localCtx.state !== 'running') {
+        await localCtx.resume();
+      }
+      if (epoch !== this.startEpoch) {
+        localStream.getTracks().forEach((t) => t.stop());
+        void localCtx.close().catch(() => {});
+        return this.getSnapshot();
       }
 
-      this.sourceNode = this.audioCtx.createMediaStreamSource(this.stream);
-      this.silentGain = this.audioCtx.createGain();
+      this.stream = localStream;
+      this.audioCtx = localCtx;
+      this.effectiveSampleRate = Math.min(localCtx.sampleRate, TARGET_SAMPLE_RATE);
+
+      this.sourceNode = localCtx.createMediaStreamSource(localStream);
+      this.silentGain = localCtx.createGain();
       this.silentGain.gain.value = 0;
-      this.silentGain.connect(this.audioCtx.destination);
+      this.silentGain.connect(localCtx.destination);
 
       this.gotWorkletSamples = false;
       let workletAttached = false;
 
-      if (this.audioCtx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
+      if (localCtx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
         try {
           const workletUrl = `${import.meta.env.BASE_URL}worklets/pitch-capture.js`;
-          await this.audioCtx.audioWorklet.addModule(workletUrl);
-          this.workletNode = new AudioWorkletNode(this.audioCtx, 'pitch-capture', {
+          await localCtx.audioWorklet.addModule(workletUrl);
+          if (epoch !== this.startEpoch) {
+            this.cleanupLocalAttempt(localStream, localCtx, null);
+            return this.getSnapshot();
+          }
+          const wn = new AudioWorkletNode(localCtx, 'pitch-capture', {
             processorOptions: {
               targetSampleRate: TARGET_SAMPLE_RATE,
               hopSize: HOP_SIZE,
             },
           });
-          this.workletNode.port.onmessage = (event) => {
-            if (event.data?.type === 'SAMPLES' && event.data.samples instanceof Float32Array) {
+          localWorklet = wn;
+          wn.port.onmessage = (event) => {
+            if (epoch !== this.startEpoch) return;
+            if (event.data?.type === 'RATE' && typeof event.data.sampleRate === 'number') {
+              this.effectiveSampleRate = event.data.sampleRate;
+            } else if (event.data?.type === 'SAMPLES' && event.data.samples instanceof Float32Array) {
               this.gotWorkletSamples = true;
+              if (typeof event.data.sampleRate === 'number') {
+                this.effectiveSampleRate = event.data.sampleRate;
+              }
               this.ingestSamples(event.data.samples);
             }
           };
-          this.sourceNode.connect(this.workletNode);
-          this.workletNode.connect(this.silentGain);
+          this.workletNode = wn;
+          this.sourceNode.connect(wn);
+          wn.connect(this.silentGain);
           this.engine = 'worklet';
           workletAttached = true;
 
-          // Safety fallback: if iPadOS Safari loads the worklet silently without firing samples, switch to ScriptProcessor
           this.fallbackTimer = window.setTimeout(() => {
-            if (this.active && !this.gotWorkletSamples) {
+            if (epoch === this.startEpoch && this.active && !this.paused && !this.gotWorkletSamples) {
               this.attachScriptProcessorFallback();
             }
           }, 700);
@@ -209,17 +259,24 @@ export class MicrophonePitchDetector {
         }
       }
 
+      if (epoch !== this.startEpoch) {
+        this.cleanupLocalAttempt(localStream, localCtx, localWorklet);
+        return this.getSnapshot();
+      }
+
       if (!workletAttached) {
         this.attachScriptProcessorFallback();
       }
 
       this.active = true;
       this.paused = false;
-      this.prevRms = 0;
       this.noiseFloor = DEFAULT_NOISE_FLOOR;
-      this.lastTriggerByMidi.clear();
       this.callbacks.onStatusChange?.();
     } catch (err) {
+      if (epoch !== this.startEpoch) {
+        this.cleanupLocalAttempt(localStream, localCtx, null);
+        return this.getSnapshot();
+      }
       this.stop();
       const raw = err instanceof Error ? err.message : String(err);
       if (/Permission|NotAllowed/i.test(raw)) {
@@ -234,24 +291,81 @@ export class MicrophonePitchDetector {
     return this.getSnapshot();
   }
 
+  private cleanupLocalAttempt(
+    localStream: MediaStream | null,
+    localCtx: AudioContext | null,
+    localWorklet: AudioWorkletNode | null,
+  ): void {
+    if (localWorklet && this.workletNode === localWorklet) {
+      localWorklet.port.onmessage = null;
+      localWorklet.port.postMessage({ type: 'STOP' });
+      try {
+        localWorklet.disconnect();
+      } catch {
+        // ignore
+      }
+      this.workletNode = null;
+    }
+    if (localCtx && this.audioCtx === localCtx) {
+      this.sourceNode?.disconnect();
+      this.silentGain?.disconnect();
+      this.sourceNode = null;
+      this.silentGain = null;
+      this.audioCtx = null;
+      this.stream = null;
+    }
+    localStream?.getTracks().forEach((t) => t.stop());
+    if (localCtx) {
+      void localCtx.close().catch(() => {});
+    }
+  }
+
   private attachScriptProcessorFallback(): void {
     if (!this.audioCtx || !this.sourceNode || !this.silentGain) return;
     if (this.processorNode) return;
     try {
-      this.workletNode?.disconnect();
-      this.workletNode = null;
-      const ratio = this.audioCtx.sampleRate / TARGET_SAMPLE_RATE;
+      // Completely detach AudioWorklet so both nodes can never double-feed ingestSamples
+      if (this.workletNode) {
+        this.workletNode.port.onmessage = null;
+        this.workletNode.port.postMessage({ type: 'STOP' });
+        try {
+          this.sourceNode.disconnect(this.workletNode);
+        } catch {
+          // ignore
+        }
+        try {
+          this.workletNode.disconnect();
+        } catch {
+          // ignore
+        }
+        this.workletNode = null;
+      }
+
+      const downsample = this.audioCtx.sampleRate > TARGET_SAMPLE_RATE;
+      const ratio = downsample ? this.audioCtx.sampleRate / TARGET_SAMPLE_RATE : 1;
+      this.effectiveSampleRate = downsample ? TARGET_SAMPLE_RATE : this.audioCtx.sampleRate;
+
       const node = this.audioCtx.createScriptProcessor(2048, 1, 1);
       node.onaudioprocess = (event) => {
-        if (this.paused) return;
+        if (!this.active || this.paused) return;
         const input = event.inputBuffer.getChannelData(0);
         for (let i = 0; i < input.length; i++) {
-          this.fbSum += input[i];
+          if (!this.active || this.paused) return;
+          const s = input[i];
+          if (!downsample) {
+            this.fbBuf[this.fbWrite++] = s;
+            if (this.fbWrite >= HOP_SIZE) {
+              this.ingestSamples(new Float32Array(this.fbBuf));
+              this.fbWrite = 0;
+            }
+            continue;
+          }
+          this.fbSum += s;
           this.fbCount += 1;
           this.fbPhase += 1;
           if (this.fbPhase >= ratio) {
             this.fbPhase -= ratio;
-            this.fbBuf[this.fbWrite++] = this.fbSum / this.fbCount;
+            this.fbBuf[this.fbWrite++] = this.fbCount > 0 ? this.fbSum / this.fbCount : s;
             this.fbSum = 0;
             this.fbCount = 0;
             if (this.fbWrite >= HOP_SIZE) {
@@ -272,7 +386,7 @@ export class MicrophonePitchDetector {
   }
 
   private ingestSamples(chunk: Float32Array): void {
-    if (this.paused) return;
+    if (!this.active || this.paused) return;
 
     let sumSq = 0;
     for (let i = 0; i < chunk.length; i++) {
@@ -285,7 +399,6 @@ export class MicrophonePitchDetector {
     const rms = Math.sqrt(sumSq / chunk.length);
     const now = performance.now();
 
-    // Boosted visual meter so soft piano tones on iPad show clearly
     this.level = Math.min(1, rms * 18);
     if (now - this.lastLevelEmit > 85) {
       this.lastLevelEmit = now;
@@ -297,10 +410,8 @@ export class MicrophonePitchDetector {
       this.prevRms = rms;
       return;
     } else if (this.calibrationPeaks.length > 0) {
-      // Use median-like low percentile so an accidental voice/note doesn't ruin calibration
       const sorted = [...this.calibrationPeaks].sort((a, b) => a - b);
       const q60 = sorted[Math.floor(sorted.length * 0.6)] ?? DEFAULT_NOISE_FLOOR;
-      // Safely cap noiseFloor so calibration can NEVER silence normal piano playing!
       this.noiseFloor = Math.max(0.002, Math.min(0.022, q60 * 1.55));
       this.calibrationPeaks = [];
       this.callbacks.onStatusChange?.();
@@ -313,25 +424,24 @@ export class MicrophonePitchDetector {
     }
     this.samplesSinceAnalysis = 0;
 
-    // Sensitivity 0.1 (strict) -> 1.0 (very sensitive for soft iPad mics)
-    const sensFactor = 1.6 - this.sensitivity * 1.25; // 1.475 .. 0.35
+    const sensFactor = 1.6 - this.sensitivity * 1.25;
     const minRms = Math.max(0.0028, this.noiseFloor * sensFactor * 1.15);
     const isOnset = rms > minRms && rms > this.prevRms * 1.1 + 0.0012;
-    const isClearSustainedAttack = rms > minRms * 1.35 && now - this.lastAnyTriggerAt > 260;
+    // Require positive inflection so held/sustained piano chords do not spam repeated triggers
+    const isClearSustainedAttack =
+      rms > minRms * 1.35 && rms > this.prevRms * 1.03 && now - this.lastAnyTriggerAt > 260;
 
     this.prevRms = rms * 0.55 + this.prevRms * 0.45;
     if (!isOnset && !isClearSustainedAttack) return;
 
-    // Copy ring buffer into contiguous frame
     const tailLen = FFT_SIZE - this.ringWrite;
     this.ordered.set(this.ring.subarray(this.ringWrite), 0);
     this.ordered.set(this.ring.subarray(0, this.ringWrite), tailLen);
 
     computeMagnitudeSpectrum(this.ordered, this.window, this.realBuf, this.imagBuf, this.magBuf);
 
-    // Lower peak threshold proportionally to Hann-corrected spectrum
     const minPeak = Math.max(0.002, minRms * 0.45);
-    const detected = detectPianoPitches(this.magBuf, TARGET_SAMPLE_RATE, FFT_SIZE, {
+    const detected = detectPianoPitches(this.magBuf, this.effectiveSampleRate, FFT_SIZE, {
       minMidi: 36,
       maxMidi: 96,
       expectedMidis: this.expectedMidis,
@@ -346,9 +456,13 @@ export class MicrophonePitchDetector {
 
     let emitted = false;
     for (const d of detected) {
+      if (!this.active || this.paused) return;
       const lastForPitch = this.lastTriggerByMidi.get(d.midi) ?? 0;
+      const elapsed = now - lastForPitch;
       const cooldown = this.expectedMidis.includes(d.midi) ? 240 : 360;
-      if (now - lastForPitch < cooldown) continue;
+      if (elapsed < cooldown) continue;
+      // Within 900 ms of same pitch, require a clear new onset (prevents sustain echo)
+      if (!isOnset && elapsed < 900) continue;
       if (!isOnset && d.score < minPeak * 1.65) continue;
 
       this.lastTriggerByMidi.set(d.midi, now);
@@ -361,13 +475,16 @@ export class MicrophonePitchDetector {
         timestamp: now,
       });
     }
-    if (emitted) {
+    if (emitted && this.active) {
       this.lastAnyTriggerAt = now;
     }
-    this.callbacks.onStatusChange?.();
+    if (this.active) {
+      this.callbacks.onStatusChange?.();
+    }
   }
 
   stop(): void {
+    this.startEpoch += 1;
     if (this.fallbackTimer !== null) {
       window.clearTimeout(this.fallbackTimer);
       this.fallbackTimer = null;
@@ -376,15 +493,29 @@ export class MicrophonePitchDetector {
     this.paused = false;
     this.level = 0;
     this.engine = null;
-    this.lastHeardMidi = null;
-    this.workletNode?.port.postMessage({ type: 'STOP' });
-    this.workletNode?.disconnect();
-    this.processorNode?.disconnect();
-    if (this.processorNode) this.processorNode.onaudioprocess = null;
+    this.resetBuffers();
+
+    if (this.workletNode) {
+      this.workletNode.port.onmessage = null;
+      this.workletNode.port.postMessage({ type: 'STOP' });
+      try {
+        this.workletNode.disconnect();
+      } catch {
+        // ignore
+      }
+      this.workletNode = null;
+    }
+    if (this.processorNode) {
+      this.processorNode.onaudioprocess = null;
+      try {
+        this.processorNode.disconnect();
+      } catch {
+        // ignore
+      }
+      this.processorNode = null;
+    }
     this.sourceNode?.disconnect();
     this.silentGain?.disconnect();
-    this.workletNode = null;
-    this.processorNode = null;
     this.sourceNode = null;
     this.silentGain = null;
 

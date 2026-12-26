@@ -64,6 +64,8 @@ export interface NoteEvent {
 export interface StepFeedback {
   status: 'idle' | 'correct' | 'wrong' | 'partial';
   matchedMidis: number[];
+  /** Physical MIDI pitches already used to match notes in this step (prevents same key satisfying octave chords in octave-free mode). */
+  matchedInputMidis?: number[];
   wrongMidis: number[];
   expectedMidis: number[];
   lastPlayedMidi: number | null;

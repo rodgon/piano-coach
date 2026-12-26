@@ -51,10 +51,19 @@ def validate_musicxml(path: Path) -> list[str]:
             if st_el is not None and st_el.text:
                 staves = int(st_el.text)
 
+        if beat_type <= 0:
+            errors.append(f"{path.name} m{m_num}: invalid beat-type {beat_type}")
+            continue
         expected = round(divisions * beats * (4.0 / beat_type))
         voice_totals: dict[str, int] = {}
 
         for child in measure:
+            if child.tag == "forward":
+                voice = (child.findtext("voice") or "1").strip()
+                dur_text = child.findtext("duration")
+                if dur_text is not None:
+                    voice_totals[voice] = voice_totals.get(voice, 0) + int(dur_text)
+                continue
             if child.tag == "note":
                 if child.find("chord") is not None:
                     continue

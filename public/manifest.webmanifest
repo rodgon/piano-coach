@@ -7,14 +7,20 @@
   "display": "standalone",
   "orientation": "landscape",
   "background_color": "#f4f6fa",
-  "theme_color": "#0ea5e9",
+  "theme_color": "#f4f6fa",
   "lang": "es",
   "icons": [
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "./icons/camy-icon.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "maskable"
     },
     {
       "src": "./icons/icon-192.png",

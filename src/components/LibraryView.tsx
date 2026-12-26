@@ -13,13 +13,15 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import type { CatalogEntry, ConnectionStatus, ScoreProgressRecord } from '../types/music';
 import { formatDuration, formatMidiNote } from '../utils/noteNames';
 
 interface LibraryViewProps {
   scores: CatalogEntry[];
   importedScores: CatalogEntry[];
+  catalogError: string | null;
+  onRetryCatalog: () => void;
   favorites: Set<string>;
   progress: Record<string, ScoreProgressRecord>;
   connection: ConnectionStatus;
@@ -29,6 +31,8 @@ interface LibraryViewProps {
   onOpenConnect: () => void;
   onOpenImport: () => void;
 }
+
+const PAGE_SIZE = 24;
 
 const CATEGORIES = ['Todas', 'Ejercicios', 'Populares', 'Clásicas', 'Favoritas', 'Importadas'] as const;
 const DIFFICULTIES: Array<{ value: number | 'all'; label: string }> = [
@@ -80,9 +84,11 @@ function DifficultyDots({ level }: { level: number }) {
   );
 }
 
-export function LibraryView({
+export const LibraryView = memo(function LibraryView({
   scores,
   importedScores,
+  catalogError,
+  onRetryCatalog,
   favorites,
   progress,
   connection,
@@ -95,12 +101,28 @@ export function LibraryView({
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>('Todas');
   const [difficulty, setDifficulty] = useState<number | 'all'>('all');
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+
+  useEffect(() => {
+    setVisibleLimit(PAGE_SIZE);
+  }, [query, category, difficulty]);
 
   const allScores = useMemo(() => [...importedScores, ...scores], [importedScores, scores]);
+  const allScoreIds = useMemo(() => new Set(allScores.map((s) => s.id)), [allScores]);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { Todas: allScores.length, Favoritas: favorites.size, Importadas: importedScores.length };
+    for (const s of allScores) {
+      if (s.category !== 'Importadas') {
+        counts[s.category] = (counts[s.category] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [allScores, favorites.size, importedScores.length]);
 
   const completedCount = useMemo(
-    () => Object.keys(progress).filter((id) => allScores.some((s) => s.id === id)).length,
-    [allScores, progress],
+    () => Object.keys(progress).filter((id) => allScoreIds.has(id)).length,
+    [allScoreIds, progress],
   );
   const avgAccuracy = useMemo(() => {
     const vals = Object.values(progress).map((p) => p.bestAccuracy);
@@ -308,8 +330,7 @@ export function LibraryView({
               }`}
             >
               {cat}
-              {cat === 'Importadas' && importedScores.length > 0 ? ` (${importedScores.length})` : ''}
-              {cat === 'Favoritas' && favorites.size > 0 ? ` (${favorites.size})` : ''}
+              {(categoryCounts[cat] ?? 0) > 0 ? ` (${categoryCounts[cat]})` : ''}
             </button>
           ))}
         </div>
@@ -317,7 +338,19 @@ export function LibraryView({
 
       {/* Song Grid */}
       <main className="mx-auto mt-4 w-full max-w-6xl flex-1">
-        {filtered.length === 0 ? (
+        {catalogError && scores.length === 0 ? (
+          <div className="flex flex-col items-center justify-center rounded-3xl border border-rose-200 bg-rose-50/80 px-6 py-12 text-center">
+            <p className="font-bold text-rose-800">No se pudo cargar la biblioteca</p>
+            <p className="mt-1 text-xs text-rose-700">{catalogError}</p>
+            <button
+              type="button"
+              onClick={onRetryCatalog}
+              className="mt-4 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700"
+            >
+              Reintentar
+            </button>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-300 bg-white/70 px-6 py-16 text-center">
             <Music className="mb-3 h-10 w-10 text-slate-300" />
             <p className="font-bold text-slate-800">No encontramos partituras con ese filtro</p>
@@ -326,8 +359,9 @@ export function LibraryView({
             </p>
           </div>
         ) : (
+          <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filtered.map((entry) => {
+            {filtered.slice(0, visibleLimit).map((entry) => {
               const isFav = favorites.has(entry.id);
               const rec = progress[entry.id];
               const accent = CATEGORY_ACCENT[entry.category] ?? CATEGORY_ACCENT.Populares;
@@ -335,16 +369,7 @@ export function LibraryView({
               return (
                 <article
                   key={entry.id}
-                  onClick={() => onOpenScore(entry)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onOpenScore(entry);
-                    }
-                  }}
-                  className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_4px_18px_rgba(15,23,42,0.05)] transition-all duration-150 hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-[0_12px_28px_rgba(14,165,233,0.14)] active:translate-y-0"
+                  className="group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_4px_18px_rgba(15,23,42,0.05)] transition-all duration-150 hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-[0_12px_28px_rgba(14,165,233,0.14)] active:translate-y-0"
                 >
                   {/* Subtle top color ribbon */}
                   <div className={`h-1.5 w-full bg-gradient-to-r ${accent.bar}`} />
@@ -366,14 +391,11 @@ export function LibraryView({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-0.5">
+                        <div className="relative z-10 flex items-center gap-0.5">
                           {entry.isImported && (
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onDeleteImported(entry.id);
-                              }}
+                              onClick={() => onDeleteImported(entry.id)}
                               className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-500"
                               aria-label="Eliminar partitura importada"
                             >
@@ -382,10 +404,7 @@ export function LibraryView({
                           )}
                           <button
                             type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onToggleFavorite(entry.id);
-                            }}
+                            onClick={() => onToggleFavorite(entry.id)}
                             className={`rounded-lg p-1.5 transition-colors ${
                               isFav ? 'text-rose-500' : 'text-slate-300 hover:text-rose-400'
                             }`}
@@ -396,13 +415,19 @@ export function LibraryView({
                         </div>
                       </div>
 
-                      <h2 className="mt-3 text-base font-extrabold tracking-tight text-slate-900 group-hover:text-sky-700">
-                        {entry.title}
-                      </h2>
-                      <p className="text-xs font-semibold text-slate-500">{entry.composer}</p>
-                      <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-600">
-                        {entry.description}
-                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onOpenScore(entry)}
+                        className="mt-3 block w-full text-left after:absolute after:inset-0 after:content-['']"
+                      >
+                        <h2 className="text-base font-extrabold tracking-tight text-slate-900 group-hover:text-sky-700">
+                          {entry.title}
+                        </h2>
+                        <p className="text-xs font-semibold text-slate-500">{entry.composer}</p>
+                        <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-600">
+                          {entry.description}
+                        </p>
+                      </button>
                     </div>
 
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-[11px] font-medium text-slate-500">
@@ -427,8 +452,8 @@ export function LibraryView({
                           {rec.bestAccuracy}%
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 font-bold text-sky-600 group-hover:translate-x-0.5 transition-transform">
-                          <CheckCircle2 className="h-3.5 w-3.5 opacity-0 -ml-4 group-hover:opacity-100 group-hover:ml-0 transition-all" />
+                        <span className="inline-flex items-center gap-1 font-bold text-sky-600 transition-transform group-hover:translate-x-0.5">
+                          <CheckCircle2 className="-ml-4 h-3.5 w-3.5 opacity-0 transition-all group-hover:ml-0 group-hover:opacity-100" />
                           Tocar →
                         </span>
                       )}
@@ -438,8 +463,23 @@ export function LibraryView({
               );
             })}
           </div>
+          {filtered.length > visibleLimit && (
+            <div className="mt-6 flex flex-col items-center gap-2">
+              <p className="text-xs font-medium text-slate-500">
+                Mostrando {Math.min(visibleLimit, filtered.length)} de {filtered.length} partituras
+              </p>
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((v) => v + PAGE_SIZE)}
+                className="rounded-2xl border border-slate-200 bg-white px-6 py-2.5 text-sm font-bold text-sky-700 shadow-xs transition-all hover:border-sky-300 hover:bg-sky-50"
+              >
+                Mostrar más canciones
+              </button>
+            </div>
+          )}
+          </>
         )}
       </main>
     </div>
   );
-}
+});

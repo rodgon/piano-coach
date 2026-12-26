@@ -41,6 +41,7 @@ export default function App() {
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [externalSources, setExternalSources] = useState<ExternalSource[]>([]);
   const [importedScores, setImportedScores] = useState<CatalogEntry[]>([]);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<Set<string>>(() => new Set());
   const [progress, setProgress] = useState<Record<string, ScoreProgressRecord>>({});
   const [selectedScore, setSelectedScore] = useState<CatalogEntry | null>(null);
@@ -56,6 +57,7 @@ export default function App() {
   const midiRef = useRef<WebMidiInput | null>(null);
   const micRef = useRef<MicrophonePitchDetector | null>(null);
   const pressedSetRef = useRef<Set<number>>(new Set());
+  const micReleaseTimersRef = useRef<Map<number, number>>(new Map());
   // Synchronous event bus so simultaneous chords/two-hand notes are NEVER dropped by React state batching
   const noteListenerRef = useRef<((evt: NoteEvent) => void) | null>(null);
 
@@ -103,16 +105,40 @@ export default function App() {
     // Deliver synchronously to PracticeView so rapid/simultaneous chord notes are never lost
     noteListenerRef.current?.({ ...evt, timestamp: performance.now() });
     if (evt.source === 'mic') {
-      window.setTimeout(() => {
+      const prevTimer = micReleaseTimersRef.current.get(evt.midi);
+      if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+      const timerId = window.setTimeout(() => {
+        micReleaseTimersRef.current.delete(evt.midi);
         pressedSetRef.current.delete(evt.midi);
         setActiveMidis([...pressedSetRef.current]);
       }, 280);
+      micReleaseTimersRef.current.set(evt.midi, timerId);
     }
   }, []);
 
   const handleNoteOff = useCallback((midi: number) => {
+    const prevTimer = micReleaseTimersRef.current.get(midi);
+    if (prevTimer !== undefined) {
+      window.clearTimeout(prevTimer);
+      micReleaseTimersRef.current.delete(midi);
+    }
     pressedSetRef.current.delete(midi);
     setActiveMidis([...pressedSetRef.current]);
+  }, []);
+
+  // Clear stuck active keys on window blur (switching apps on iPadOS)
+  useEffect(() => {
+    const clearPressed = () => {
+      micReleaseTimersRef.current.forEach((id) => window.clearTimeout(id));
+      micReleaseTimersRef.current.clear();
+      pressedSetRef.current.clear();
+      setActiveMidis([]);
+    };
+    window.addEventListener('blur', clearPressed);
+    return () => {
+      window.removeEventListener('blur', clearPressed);
+      clearPressed();
+    };
   }, []);
 
   // Initialize input providers
@@ -158,16 +184,26 @@ export default function App() {
     setProgress(prog);
   }, []);
 
-  useEffect(() => {
+  const loadBuiltInCatalog = useCallback(() => {
+    setCatalogError(null);
     fetch('./scores/catalog.json')
-      .then((res) => res.json())
+      .then((res) => {
+        if (!res.ok) throw new Error(`No se pudo cargar el catálogo (${res.status}).`);
+        return res.json();
+      })
       .then((data: CatalogData) => {
         setCatalog(data.scores ?? []);
         setExternalSources(data.externalSources ?? []);
       })
-      .catch(() => {});
+      .catch((err) => {
+        setCatalogError(err instanceof Error ? err.message : 'Error cargando el catálogo.');
+      });
+  }, []);
+
+  useEffect(() => {
+    loadBuiltInCatalog();
     void refreshUserStores();
-  }, [refreshUserStores]);
+  }, [loadBuiltInCatalog, refreshUserStores]);
 
   const handleConnectMidi = useCallback(async () => {
     synthPlayer.unlock();
@@ -217,17 +253,19 @@ export default function App() {
         else copy.delete(scoreId);
         return copy;
       });
-      void setFavorite(scoreId, nextActive);
+      void setFavorite(scoreId, nextActive).catch(() => {});
     },
     [favorites],
   );
 
   const handleDeleteImported = useCallback(
     (scoreId: string) => {
-      void deleteImportedScore(scoreId).then(() => {
-        if (selectedScore?.id === scoreId) setSelectedScore(null);
-        void refreshUserStores();
-      });
+      void deleteImportedScore(scoreId)
+        .then(() => {
+          if (selectedScore?.id === scoreId) setSelectedScore(null);
+          void refreshUserStores();
+        })
+        .catch(() => {});
     },
     [refreshUserStores, selectedScore?.id],
   );
@@ -258,6 +296,43 @@ export default function App() {
     noteListenerRef.current = fn;
   }, []);
 
+  const handleExpectedMidisChange = useCallback((midis: number[]) => {
+    micRef.current?.setExpectedMidis(midis);
+  }, []);
+
+  const handlePauseMicForPlayback = useCallback((paused: boolean) => {
+    if (micRef.current?.getSnapshot().active || !paused) {
+      micRef.current?.setPaused(paused);
+    }
+  }, []);
+
+  const handleProgressSaved = useCallback(() => {
+    void refreshUserStores();
+  }, [refreshUserStores]);
+
+  const handleBackToLibrary = useCallback(() => {
+    setSelectedScore(null);
+  }, []);
+
+  const handleOpenConnect = useCallback(() => {
+    setConnectOpen(true);
+  }, []);
+
+  const handleOpenImport = useCallback(() => {
+    setImportOpen(true);
+  }, []);
+
+  const handleToggleNotation = useCallback(() => {
+    setNotation((n) => (n === 'solfege' ? 'scientific' : 'solfege'));
+  }, []);
+
+  const handleSelectScore = useCallback((entry: CatalogEntry) => {
+    synthPlayer.unlock();
+    setSelectedScore(entry);
+  }, []);
+
+  const importedIds = useMemo(() => new Set(importedScores.map((s) => s.id)), [importedScores]);
+
   return (
     <div className="h-full w-full bg-[#f4f6fa] text-slate-900">
       {selectedScore ? (
@@ -266,37 +341,33 @@ export default function App() {
           nextEntry={nextEntry}
           connection={connection}
           activeMidis={activeMidis}
+          modalOpen={connectOpen || importOpen}
           registerNoteListener={registerNoteListener}
           notation={notation}
-          onToggleNotation={() => setNotation((n) => (n === 'solfege' ? 'scientific' : 'solfege'))}
-          onBack={() => setSelectedScore(null)}
-          onOpenConnect={() => setConnectOpen(true)}
-          onSelectScore={(entry) => setSelectedScore(entry)}
-          onExpectedMidisChange={(midis) => micRef.current?.setExpectedMidis(midis)}
-          onPauseMicForPlayback={(paused) => {
-            if (micRef.current?.getSnapshot().active || !paused) {
-              micRef.current?.setPaused(paused);
-            }
-          }}
+          onToggleNotation={handleToggleNotation}
+          onBack={handleBackToLibrary}
+          onOpenConnect={handleOpenConnect}
+          onSelectScore={handleSelectScore}
+          onExpectedMidisChange={handleExpectedMidisChange}
+          onPauseMicForPlayback={handlePauseMicForPlayback}
           onPressTouchNote={handlePressTouchNote}
           onReleaseTouchNote={handleNoteOff}
-          onProgressSaved={() => void refreshUserStores()}
+          onProgressSaved={handleProgressSaved}
         />
       ) : (
         <LibraryView
           scores={catalog}
           importedScores={importedScores}
+          catalogError={catalogError}
+          onRetryCatalog={loadBuiltInCatalog}
           favorites={favorites}
           progress={progress}
           connection={connection}
-          onOpenScore={(entry) => {
-            synthPlayer.unlock();
-            setSelectedScore(entry);
-          }}
+          onOpenScore={handleSelectScore}
           onToggleFavorite={handleToggleFavorite}
           onDeleteImported={handleDeleteImported}
-          onOpenConnect={() => setConnectOpen(true)}
-          onOpenImport={() => setImportOpen(true)}
+          onOpenConnect={handleOpenConnect}
+          onOpenImport={handleOpenImport}
         />
       )}
 
@@ -318,6 +389,7 @@ export default function App() {
         open={importOpen}
         onClose={() => setImportOpen(false)}
         externalSources={externalSources}
+        importedIds={importedIds}
         onImported={(entry) => {
           void refreshUserStores();
           setSelectedScore(entry);

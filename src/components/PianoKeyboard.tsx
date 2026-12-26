@@ -65,6 +65,7 @@ export function PianoKeyboard({
   const activeSet = useMemo(() => new Set(activeMidis), [activeMidis]);
 
   const blackWidthPercent = 62 / Math.max(1, whiteKeys.length);
+  const minTrackWidthPx = Math.max(0, whiteKeys.length * 26);
 
   const getWhiteClass = (midi: number): string => {
     if (wrongSet.has(midi)) return 'piano-white-wrong text-white border-rose-500';
@@ -91,7 +92,11 @@ export function PianoKeyboard({
       {/* Decorative slim felt accent rail */}
       <div className="mb-1 h-1 w-full rounded-full bg-gradient-to-r from-sky-400/70 via-emerald-400/70 to-amber-300/70 opacity-75" />
 
-      <div className="relative flex h-24 w-full gap-[2px] sm:h-28">
+      <div className="w-full overflow-x-auto pb-0.5">
+        <div
+          className="relative flex h-24 w-full gap-[2px] sm:h-28"
+          style={minTrackWidthPx > 0 ? { minWidth: `${minTrackWidthPx}px` } : undefined}
+        >
         {whiteKeys.map((midi) => {
           const isMiddleC = midi === 60;
           const isHighlighted = expectedSet.has(midi) || matchedSet.has(midi) || wrongSet.has(midi);
@@ -104,6 +109,7 @@ export function PianoKeyboard({
                 onPressNote(midi);
               }}
               onPointerUp={() => onReleaseNote?.(midi)}
+              onPointerLeave={() => onReleaseNote?.(midi)}
               onPointerCancel={() => onReleaseNote?.(midi)}
               className={`relative flex h-full flex-1 flex-col items-center justify-end rounded-b-xl border pb-1.5 transition-all duration-75 ${getWhiteClass(midi)}`}
             >
@@ -138,6 +144,10 @@ export function PianoKeyboard({
                 e.stopPropagation();
                 onReleaseNote?.(midi);
               }}
+              onPointerLeave={(e) => {
+                e.stopPropagation();
+                onReleaseNote?.(midi);
+              }}
               onPointerCancel={(e) => {
                 e.stopPropagation();
                 onReleaseNote?.(midi);
@@ -157,6 +167,7 @@ export function PianoKeyboard({
             </button>
           );
         })}
+        </div>
       </div>
     </div>
   );

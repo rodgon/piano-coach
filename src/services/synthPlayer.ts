@@ -6,16 +6,18 @@ import { midiToFrequency } from '../utils/noteNames';
  */
 class SynthPlayer {
   private ctx: AudioContext | null = null;
-  private activeNodes: Set<OscillatorNode> = new Set();
+  private activeVoices: Set<{ osc1: OscillatorNode; osc2: OscillatorNode; gain: GainNode }> = new Set();
   private timers: number[] = [];
 
   private ensureContext(): AudioContext {
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx();
     }
     if (this.ctx.state === 'suspended' || (this.ctx.state as string) === 'interrupted') {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
@@ -27,19 +29,23 @@ class SynthPlayer {
   playNote(midi: number, durationSec = 0.6, velocity = 0.72): void {
     const ctx = this.ensureContext();
     const now = ctx.currentTime;
+    const safeDur = Math.max(0.08, durationSec);
     const freq = midiToFrequency(midi);
     const gainLevel = Math.min(0.28, 0.08 + velocity * 0.16);
+    const attackEnd = now + 0.012;
+    const decayEnd = Math.max(attackEnd + 0.01, now + Math.min(0.18, safeDur * 0.4));
+    const stopAt = Math.max(decayEnd + 0.08, now + safeDur + 0.3);
 
     const masterGain = ctx.createGain();
     masterGain.gain.setValueAtTime(0.0001, now);
-    masterGain.gain.linearRampToValueAtTime(gainLevel, now + 0.012);
-    masterGain.gain.exponentialRampToValueAtTime(gainLevel * 0.42, now + Math.min(0.18, durationSec * 0.4));
-    masterGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.18, durationSec + 0.28));
+    masterGain.gain.linearRampToValueAtTime(gainLevel, attackEnd);
+    masterGain.gain.exponentialRampToValueAtTime(Math.max(0.0002, gainLevel * 0.42), decayEnd);
+    masterGain.gain.exponentialRampToValueAtTime(0.0001, stopAt - 0.02);
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(Math.min(6000, freq * 6), now);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(450, freq * 2.2), now + durationSec + 0.15);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(450, freq * 2.2), safeDur + now + 0.15);
 
     const osc1 = ctx.createOscillator();
     osc1.type = 'triangle';
@@ -58,19 +64,21 @@ class SynthPlayer {
     filter.connect(masterGain);
     masterGain.connect(ctx.destination);
 
-    this.activeNodes.add(osc1);
-    this.activeNodes.add(osc2);
+    const voice = { osc1, osc2, gain: masterGain };
+    this.activeVoices.add(voice);
 
-    const stopAt = now + Math.max(0.22, durationSec + 0.34);
     osc1.start(now);
     osc2.start(now);
     osc1.stop(stopAt);
     osc2.stop(stopAt);
 
     osc1.onended = () => {
-      this.activeNodes.delete(osc1);
-      this.activeNodes.delete(osc2);
-      masterGain.disconnect();
+      this.activeVoices.delete(voice);
+      try {
+        masterGain.disconnect();
+      } catch {
+        // ignore
+      }
     };
   }
 
@@ -87,6 +95,13 @@ class SynthPlayer {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      try {
+        gain.disconnect();
+      } catch {
+        // ignore
+      }
+    };
     osc.start(now);
     osc.stop(now + 0.15);
   }
@@ -97,6 +112,10 @@ class SynthPlayer {
     onDone?: () => void,
   ): void {
     this.stopSequence();
+    if (events.length === 0) {
+      onDone?.();
+      return;
+    }
     events.forEach((ev, idx) => {
       const id = window.setTimeout(() => {
         onStep?.(idx);
@@ -104,8 +123,8 @@ class SynthPlayer {
       }, Math.max(0, ev.timeSec * 1000));
       this.timers.push(id);
     });
-    const last = events[events.length - 1];
-    const totalMs = last ? (last.timeSec + last.durationSec + 0.25) * 1000 : 100;
+    const maxEnd = Math.max(...events.map((e) => e.timeSec + e.durationSec));
+    const totalMs = (maxEnd + 0.25) * 1000;
     const doneId = window.setTimeout(() => {
       this.timers = [];
       onDone?.();
@@ -118,14 +137,20 @@ class SynthPlayer {
       window.clearTimeout(id);
     }
     this.timers = [];
-    for (const node of this.activeNodes) {
+    for (const voice of this.activeVoices) {
       try {
-        node.stop();
+        voice.osc1.stop();
+        voice.osc2.stop();
       } catch {
         // already stopped
       }
+      try {
+        voice.gain.disconnect();
+      } catch {
+        // ignore
+      }
     }
-    this.activeNodes.clear();
+    this.activeVoices.clear();
   }
 }
 

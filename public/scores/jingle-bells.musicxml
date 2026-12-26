@@ -7,7 +7,7 @@
   <identification>
     <creator type="composer">J. Pierpont</creator>
     <encoding>
-      <software>Piano Coach Catalog Builder</software>
+      <software>Camy Piano Catalog Builder</software>
     </encoding>
   </identification>
   <part-list>
@@ -58,11 +58,6 @@
         <voice>1</voice>
         <type>quarter</type>
         <staff>1</staff>
-        <notations>
-          <technical>
-            <fingering>3</fingering>
-          </technical>
-        </notations>
       </note>
       <note>
         <pitch>
@@ -137,11 +132,6 @@
         <voice>1</voice>
         <type>quarter</type>
         <staff>1</staff>
-        <notations>
-          <technical>
-            <fingering>5</fingering>
-          </technical>
-        </notations>
       </note>
       <note>
         <pitch>
@@ -153,11 +143,6 @@
         <type>quarter</type>
         <dot/>
         <staff>1</staff>
-        <notations>
-          <technical>
-            <fingering>1</fingering>
-          </technical>
-        </notations>
       </note>
       <note>
         <pitch>
@@ -168,11 +153,6 @@
         <voice>1</voice>
         <type>eighth</type>
         <staff>1</staff>
-        <notations>
-          <technical>
-            <fingering>2</fingering>
-          </technical>
-        </notations>
       </note>
     </measure>
     <measure number="4">
@@ -197,11 +177,6 @@
         <voice>1</voice>
         <type>quarter</type>
         <staff>1</staff>
-        <notations>
-          <technical>
-            <fingering>4</fingering>
-          </technical>
-        </notations>
       </note>
       <note>
         <pitch>

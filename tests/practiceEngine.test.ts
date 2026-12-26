@@ -92,6 +92,43 @@ describe('practiceEngine', () => {
     expect(hit2.stats.wrongHits).toBe(0);
   });
 
+  it('does not let the same physical key satisfy an octave chord twice in octave-free mode', () => {
+    const fb = createInitialFeedback([60, 72]); // C4 + C5
+    const stats = createInitialStats(1);
+
+    const first = evaluatePlayedNote(60, [60, 72], fb, stats, { allowAnyOctave: true });
+    expect(first.stepCompleted).toBe(false);
+    expect(first.feedback.status).toBe('partial');
+
+    const repeated = evaluatePlayedNote(60, [60, 72], first.feedback, first.stats, { allowAnyOctave: true });
+    expect(repeated.stepCompleted).toBe(false);
+
+    const second = evaluatePlayedNote(72, [60, 72], repeated.feedback, repeated.stats, { allowAnyOctave: true });
+    expect(second.stepCompleted).toBe(true);
+    expect(second.feedback.status).toBe('correct');
+  });
+
+  it('preserves matchedInputMidis across a wrong note during partial octave-free chord', () => {
+    const fb = createInitialFeedback([60, 72]);
+    const stats = createInitialStats(1);
+
+    const hit = evaluatePlayedNote(72, [60, 72], fb, stats, { allowAnyOctave: true });
+    expect(hit.feedback.matchedMidis).toEqual([60]);
+    expect(hit.feedback.matchedInputMidis).toEqual([72]);
+
+    const wrong = evaluatePlayedNote(62, [60, 72], hit.feedback, hit.stats, { allowAnyOctave: true });
+    expect(wrong.feedback.matchedInputMidis).toEqual([72]);
+
+    // Same key (72) must still be ignored
+    const repeat = evaluatePlayedNote(72, [60, 72], wrong.feedback, wrong.stats, { allowAnyOctave: true });
+    expect(repeat.stepCompleted).toBe(false);
+
+    // Distinct key (60) must complete the step
+    const done = evaluatePlayedNote(60, [60, 72], repeat.feedback, repeat.stats, { allowAnyOctave: true });
+    expect(done.stepCompleted).toBe(true);
+    expect(done.feedback.status).toBe('correct');
+  });
+
   it('filters notes cleanly by hand on grand staff', () => {
     const notes = [
       { midi: 64, staff: 1, id: 'a' },

@@ -38,6 +38,7 @@ interface PracticeViewProps {
   nextEntry: CatalogEntry | null;
   connection: ConnectionStatus;
   activeMidis: number[];
+  modalOpen: boolean;
   registerNoteListener: (fn: ((evt: NoteEvent) => void) | null) => void;
   notation: PitchNotation;
   onToggleNotation: () => void;
@@ -79,6 +80,7 @@ export function PracticeView({
   nextEntry,
   connection,
   activeMidis,
+  modalOpen,
   registerNoteListener,
   notation,
   onToggleNotation,
@@ -109,6 +111,10 @@ export function PracticeView({
   const [zoom, setZoom] = useState<number>(1.05);
   const [handMode, setHandMode] = useState<HandMode>('both');
   const [hasGrandStaff, setHasGrandStaff] = useState(entry.hands === 'both');
+  const [scoreRange, setScoreRange] = useState<{ min: number; max: number }>({
+    min: entry.minMidi,
+    max: entry.maxMidi,
+  });
   const [showKeyNames, setShowKeyNames] = useState(true);
   const [allowAnyOctave, setAllowAnyOctave] = useState(false);
   const [isPlayingExample, setIsPlayingExample] = useState(false);
@@ -159,7 +165,10 @@ export function PracticeView({
         if (grand && mode === 'right' && staffIndex !== 1) continue;
         if (grand && mode === 'left' && staffIndex !== 2) continue;
 
-        const midi = osmdFundamentalToMidi(sn.halfTone);
+        // Read sounding pitch (immune to 8va/8vb visual octave-shift rewriting of sn.halfTone)
+        const baseHalfTone = sn.Pitch?.getHalfTone() ?? sn.halfTone;
+        const transposeOffset = osmd.Sheet?.Transpose ?? 0;
+        const midi = osmdFundamentalToMidi(baseHalfTone + transposeOffset);
         result.push({ midi, staff: staffIndex, gNote: gn });
       }
       return result;
@@ -224,7 +233,7 @@ export function PracticeView({
   const resetPractice = useCallback(
     (modeOverride?: HandMode) => {
       const osmd = osmdRef.current;
-      if (!osmd) return;
+      if (!osmd || loadingRef.current || loadError) return;
       synthPlayer.stopSequence();
       setIsPlayingExample(false);
       onPauseMicForPlayback(false);
@@ -237,6 +246,8 @@ export function PracticeView({
       osmd.render();
       osmd.cursor.reset();
       osmd.cursor.show();
+      // Only expose osmdRef once load() and initial render() have succeeded
+      osmdRef.current = osmd;
 
       const totalSteps = countPlayableSteps(osmd, mode, hasGrandStaff);
       const freshStats = createInitialStats(totalSteps);
@@ -249,16 +260,26 @@ export function PracticeView({
         setIsFinished(true);
       }
     },
-    [advanceToPlayableStep, countPlayableSteps, handMode, hasGrandStaff, onPauseMicForPlayback, zoom],
+    [advanceToPlayableStep, countPlayableSteps, handMode, hasGrandStaff, loadError, onPauseMicForPlayback, zoom],
   );
 
   useEffect(() => {
     let cancelled = false;
+    // Synchronously lock out incoming MIDI/mic events during score transition
+    loadingRef.current = true;
+    isFinishedRef.current = false;
+    isPlayingExampleRef.current = false;
+    activeStepNotesRef.current = [];
+    stepHadErrorRef.current = false;
     setLoading(true);
     setLoadError(null);
     setIsFinished(false);
+    setFlashWrong(null);
+    setScoreRange({ min: entry.minMidi, max: entry.maxMidi });
     synthPlayer.stopSequence();
     setIsPlayingExample(false);
+
+    let localOsmd: OpenSheetMusicDisplay | null = null;
 
     const loadScore = async () => {
       const container = containerRef.current;
@@ -284,7 +305,8 @@ export function PracticeView({
           },
         ],
       });
-      osmdRef.current = osmd;
+      localOsmd = osmd;
+      osmdRef.current = null;
 
       let data: string | Blob | ArrayBuffer;
       if (entry.isImported) {
@@ -304,8 +326,14 @@ export function PracticeView({
       await osmd.load(data);
       if (cancelled) return;
 
+      if (!osmd.Sheet?.SourceMeasures || osmd.Sheet.SourceMeasures.length === 0) {
+        throw new Error('La partitura no contiene compases reproducibles.');
+      }
+
       const staffCount = osmd.Sheet.Staves.length;
       const grand = staffCount >= 2;
+      hasGrandStaffRef.current = grand;
+      handModeRef.current = 'both';
       setHasGrandStaff(grand);
       setHandMode('both');
 
@@ -313,25 +341,57 @@ export function PracticeView({
       osmd.render();
       osmd.cursor.reset();
       osmd.cursor.show();
+      // Only expose osmdRef once load() and initial render() have succeeded
+      osmdRef.current = osmd;
 
-      const totalSteps = countPlayableSteps(osmd, 'both', grand);
+      // Compute exact MIDI range from the loaded sheet so imported MXL/MusicXML scores fit PianoKeyboard
+      let minM = Infinity;
+      let maxM = -Infinity;
+      let totalSteps = 0;
+      while (!osmd.cursor.Iterator.EndReached) {
+        const notes = readCurrentCursorNotes(osmd, 'both', grand);
+        if (notes.length > 0) {
+          totalSteps += 1;
+          for (const n of notes) {
+            if (n.midi < minM) minM = n.midi;
+            if (n.midi > maxM) maxM = n.midi;
+          }
+        }
+        osmd.cursor.next();
+      }
+      osmd.cursor.reset();
+      if (Number.isFinite(minM) && Number.isFinite(maxM)) {
+        setScoreRange({ min: minM, max: maxM });
+      }
+
       const freshStats = createInitialStats(totalSteps);
       statsRef.current = freshStats;
       setStats(freshStats);
-      advanceToPlayableStep(osmd, 'both', grand);
+
+      const hasStep = advanceToPlayableStep(osmd, 'both', grand);
+      if (!hasStep) {
+        throw new Error('Esta partitura solo contiene silencios o no tiene notas legibles.');
+      }
       loadingRef.current = false;
       setLoading(false);
     };
 
     loadScore().catch((err) => {
       if (!cancelled) {
+        if (localOsmd) localOsmd.AutoResizeEnabled = false;
+        osmdRef.current = null;
         setLoadError(err instanceof Error ? err.message : 'Error al abrir la partitura.');
+        loadingRef.current = false;
         setLoading(false);
       }
     });
 
     return () => {
       cancelled = true;
+      if (localOsmd) {
+        localOsmd.AutoResizeEnabled = false;
+      }
+      osmdRef.current = null;
       synthPlayer.stopSequence();
       onPauseMicForPlayback(false);
       onExpectedMidisChange([]);
@@ -340,23 +400,38 @@ export function PracticeView({
   }, [entry.id]);
 
   const handleZoom = (delta: number) => {
+    const osmd = osmdRef.current;
+    if (!osmd || loading || loadError || isPlayingExample) return;
     const next = Math.max(0.65, Math.min(1.65, Number((zoom + delta).toFixed(2))));
     setZoom(next);
-    const osmd = osmdRef.current;
-    if (osmd && !loading) {
-      osmd.zoom = next;
-      osmd.render();
-      osmd.cursor.show();
-      const activeNotes = readCurrentCursorNotes(osmd, handMode, hasGrandStaff);
-      activeStepNotesRef.current = activeNotes;
-      activeNotes.forEach((n) => colorGraphicalNote(n.gNote, stepHadErrorRef.current ? '#ef4444' : '#0284c7'));
-    }
+    osmd.zoom = next;
+    osmd.render();
+    osmd.cursor.show();
+    const activeNotes = readCurrentCursorNotes(osmd, handMode, hasGrandStaff);
+    activeStepNotesRef.current = activeNotes;
+    const matched = feedbackRef.current.matchedMidis;
+    activeNotes.forEach((n) => {
+      if (matched.includes(n.midi)) colorGraphicalNote(n.gNote, '#059669');
+      else if (stepHadErrorRef.current) colorGraphicalNote(n.gNote, '#e11d48');
+      else colorGraphicalNote(n.gNote, '#0284c7');
+    });
+    scrollCursorIntoView(osmd);
   };
 
   const handleChangeHand = (nextMode: HandMode) => {
     setHandMode(nextMode);
     resetPractice(nextMode);
   };
+
+  // Clean up wrong-note flash timer strictly on unmount (not on every parent re-render)
+  useEffect(() => {
+    return () => {
+      if (wrongTimerRef.current !== null) {
+        window.clearTimeout(wrongTimerRef.current);
+        wrongTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Register synchronous note listener so simultaneous chords / double notes NEVER get dropped by React batching
   useEffect(() => {
@@ -427,16 +502,12 @@ export function PracticeView({
     registerNoteListener(handleIncomingNote);
     return () => {
       registerNoteListener(null);
-      if (wrongTimerRef.current !== null) {
-        window.clearTimeout(wrongTimerRef.current);
-        wrongTimerRef.current = null;
-      }
     };
   }, [advanceToPlayableStep, entry.id, onProgressSaved, registerNoteListener]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (modalOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const midi = PC_KEY_TO_MIDI[e.key.toLowerCase()];
       if (midi !== undefined) onPressTouchNote(midi);
@@ -451,14 +522,15 @@ export function PracticeView({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [onPressTouchNote, onReleaseTouchNote]);
+  }, [modalOpen, onPressTouchNote, onReleaseTouchNote]);
 
   const toggleExamplePlayback = () => {
     const osmd = osmdRef.current;
-    if (!osmd) return;
+    if (!osmd || loadingRef.current || loadError) return;
 
     if (isPlayingExample) {
       synthPlayer.stopSequence();
+      isPlayingExampleRef.current = false;
       setIsPlayingExample(false);
       onPauseMicForPlayback(false);
       resetPractice();
@@ -467,6 +539,7 @@ export function PracticeView({
 
     synthPlayer.unlock();
     onPauseMicForPlayback(true);
+    isPlayingExampleRef.current = true;
     setIsPlayingExample(true);
 
     const events: Array<{ timeSec: number; midis: number[]; durationSec: number }> = [];
@@ -479,15 +552,16 @@ export function PracticeView({
       const stepNotes = readCurrentCursorNotes(osmd, handMode, hasGrandStaff);
       const allUnder = osmd.cursor.NotesUnderCursor() ?? [];
       const minLen = allUnder.reduce((acc, n) => {
-        const rv = n.Length?.RealValue ?? 0.25;
+        const rv = n.Length?.RealValue ?? 0;
         return rv > 0 ? Math.min(acc, rv) : acc;
-      }, 0.25);
-      const durSec = Math.max(0.14, minLen * 4 * secPerQuarter);
+      }, Infinity);
+      const effectiveLen = Number.isFinite(minLen) ? minLen : 0.25;
+      const durSec = Math.max(0.14, effectiveLen * 4 * secPerQuarter);
       if (stepNotes.length > 0) {
         events.push({
           timeSec: tSec,
           midis: [...new Set(stepNotes.map((n) => n.midi))],
-          durationSec: Math.min(1.8, durSec * 0.92),
+          durationSec: Math.min(2.6, durSec * 0.92),
         });
       }
       tSec += durSec;
@@ -495,6 +569,13 @@ export function PracticeView({
     }
     osmd.cursor.reset();
     osmd.cursor.show();
+
+    if (events.length === 0) {
+      isPlayingExampleRef.current = false;
+      setIsPlayingExample(false);
+      onPauseMicForPlayback(false);
+      return;
+    }
 
     synthPlayer.scheduleSequence(
       events,
@@ -579,8 +660,9 @@ export function PracticeView({
                 <button
                   key={m}
                   type="button"
+                  disabled={loading || Boolean(loadError)}
                   onClick={() => handleChangeHand(m)}
-                  className={`rounded-lg px-2.5 py-1.5 transition-all ${
+                  className={`rounded-lg px-2.5 py-1.5 transition-all disabled:opacity-40 ${
                     handMode === m
                       ? 'bg-white text-sky-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -617,8 +699,8 @@ export function PracticeView({
           <button
             type="button"
             onClick={toggleExamplePlayback}
-            disabled={loading}
-            className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold shadow-xs transition-colors ${
+            disabled={loading || Boolean(loadError)}
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold shadow-xs transition-colors disabled:opacity-40 ${
               isPlayingExample
                 ? 'bg-amber-500 text-white hover:bg-amber-600'
                 : 'bg-indigo-500 text-white hover:bg-indigo-600'
@@ -630,8 +712,9 @@ export function PracticeView({
 
           <button
             type="button"
+            disabled={loading || Boolean(loadError)}
             onClick={() => resetPractice()}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs hover:bg-slate-50"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs hover:bg-slate-50 disabled:opacity-40"
             aria-label="Reiniciar canción"
             title="Reiniciar"
           >
@@ -641,16 +724,18 @@ export function PracticeView({
           <div className="hidden items-center gap-1 sm:flex">
             <button
               type="button"
+              disabled={loading || Boolean(loadError)}
               onClick={() => handleZoom(-0.1)}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs hover:bg-slate-50"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs hover:bg-slate-50 disabled:opacity-40"
               aria-label="Alejar partitura"
             >
               <ZoomOut className="h-4 w-4" />
             </button>
             <button
               type="button"
+              disabled={loading || Boolean(loadError)}
               onClick={() => handleZoom(0.1)}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs hover:bg-slate-50"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs hover:bg-slate-50 disabled:opacity-40"
               aria-label="Acercar partitura"
             >
               <ZoomIn className="h-4 w-4" />
@@ -805,7 +890,12 @@ export function PracticeView({
 
         {/* Fresh Celebration Overlay */}
         {isFinished && !loading && (
-          <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
+          <div
+            className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Canción completada"
+          >
             <div className="w-full max-w-sm rounded-3xl border border-white bg-white p-6 text-center shadow-2xl">
               <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-300 to-emerald-400 text-white shadow-lg shadow-emerald-200">
                 <Trophy className="h-9 w-9" />
@@ -864,8 +954,8 @@ export function PracticeView({
 
       {/* Tactile 3D Interactive Piano Keyboard */}
       <PianoKeyboard
-        minMidi={entry.minMidi}
-        maxMidi={entry.maxMidi}
+        minMidi={scoreRange.min}
+        maxMidi={scoreRange.max}
         expectedMidis={isPlayingExample ? [] : feedback.expectedMidis}
         matchedMidis={isPlayingExample ? [] : feedback.matchedMidis}
         wrongMidis={isPlayingExample ? [] : wrongKeysOnKeyboard}

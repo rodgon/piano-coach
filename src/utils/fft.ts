@@ -178,17 +178,28 @@ export function detectPianoPitches(
     const sc = rawScores[midi];
     if (sc <= minPeak) continue;
 
-    // Neighbor peak suppression
-    if (midi > minMidi && rawScores[midi - 1] > sc * 1.05) continue;
-    if (midi < maxMidi && rawScores[midi + 1] > sc * 1.05) continue;
+    // Strict neighbor peak suppression (prevents bass semitone clusters when bins are wider than 1 semitone)
+    if (midi > minMidi && rawScores[midi - 1] >= sc) continue;
+    if (midi < maxMidi && rawScores[midi + 1] > sc) continue;
 
-    // Sub-octave suppression: if octave below is much stronger, current peak is likely its 2nd harmonic
-    if (midi - 12 >= minMidi && fMags[midi - 12] > fMags[midi] * 0.85 && !expectedSet.has(midi)) {
-      continue;
+    // Sub-octave suppression: only suppress if the lower octave is itself a valid local peak above minPeak
+    // (avoids sub-threshold hum or adjacent-semitone bleed hiding a true note).
+    const subOctave = midi - 12;
+    if (subOctave >= minMidi) {
+      const subIsCandidate =
+        rawScores[subOctave] > minPeak &&
+        (subOctave === minMidi || rawScores[subOctave - 1] < rawScores[subOctave]) &&
+        rawScores[subOctave + 1] <= rawScores[subOctave];
+      const subStrong = subIsCandidate && fMags[subOctave] > fMags[midi] * 0.85;
+      if (subStrong && !expectedSet.has(subOctave)) {
+        if (!expectedSet.has(midi) || fMags[midi] < fMags[subOctave] * 1.15) {
+          continue;
+        }
+      }
     }
 
-    // Slight tie-breaker bonus only for expected notes when signals are close (avoids masking real mistakes!)
-    const adjusted = expectedSet.has(midi) ? sc * 1.08 : sc;
+    // Mild tie-breaker only for expected notes when signals are genuinely close
+    const adjusted = expectedSet.has(midi) ? sc * 1.05 : sc;
     candidates.push({
       midi,
       score: adjusted,

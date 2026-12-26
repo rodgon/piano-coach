@@ -1,4 +1,5 @@
 import { Bluetooth, CheckCircle2, Info, Mic, MicOff, Piano, SlidersHorizontal, X } from 'lucide-react';
+import { useEffect } from 'react';
 import type { ConnectionStatus, InputMode } from '../types/music';
 import { formatMidiNote } from '../utils/noteNames';
 
@@ -29,11 +30,26 @@ export function ConnectionModal({
   onResetMicCalibration,
   onSelectTouch,
 }: ConnectionModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm"
+      style={{
+        paddingTop: 'max(1rem, var(--safe-top))',
+        paddingBottom: 'max(1rem, var(--safe-bottom))',
+        paddingLeft: 'max(1rem, var(--safe-left))',
+        paddingRight: 'max(1rem, var(--safe-right))',
+      }}
       role="dialog"
       aria-modal="true"
       aria-label="Conectar piano Roland FP-10 e iPad"
@@ -213,6 +229,7 @@ export function ConnectionModal({
                 <span className="w-20 text-xs font-medium text-slate-500">Sensibilidad</span>
                 <input
                   type="range"
+                  aria-label="Sensibilidad del micrófono"
                   min={0.1}
                   max={1}
                   step={0.05}

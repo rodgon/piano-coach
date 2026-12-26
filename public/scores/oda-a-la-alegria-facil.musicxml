@@ -7,7 +7,7 @@
   <identification>
     <creator type="composer">L. van Beethoven</creator>
     <encoding>
-      <software>Piano Coach Catalog Builder</software>
+      <software>Camy Piano Catalog Builder</software>
     </encoding>
   </identification>
   <part-list>
@@ -58,11 +58,6 @@
         <voice>1</voice>
         <type>quarter</type>
         <staff>1</staff>
-        <notations>
-          <technical>
-            <fingering>3</fingering>
-          </technical>
-        </notations>
       </note>
       <note>
         <pitch>
@@ -83,11 +78,6 @@
         <voice>1</voice>
         <type>quarter</type>
         <staff>1</staff>
-        <notations>
-          <technical>
-            <fingering>4</fingering>
-          </technical>
-        </notations>
       </note>
       <note>
         <pitch>
@@ -98,11 +88,6 @@
         <voice>1</voice>
         <type>quarter</type>
         <staff>1</staff>
-        <notations>
-          <technical>
-            <fingering>5</fingering>
-          </technical>
-        </notations>
       </note>
     </measure>
     <measure number="2">
@@ -145,11 +130,6 @@
         <voice>1</voice>
         <type>quarter</type>
         <staff>1</staff>
-        <notations>
-          <technical>
-            <fingering>2</fingering>
-          </technical>
-        </notations>
       </note>
     </measure>
     <measure number="3">
@@ -162,11 +142,6 @@
         <voice>1</voice>
         <type>quarter</type>
         <staff>1</staff>
-        <notations>
-          <technical>
-            <fingering>1</fingering>
-          </technical>
-        </notations>
       </note>
       <note>
         <pitch>
