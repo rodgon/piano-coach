@@ -72,6 +72,26 @@ describe('practiceEngine', () => {
     expect(res.feedback.status).toBe('correct');
   });
 
+  it('handles simultaneous two-hand double notes without dropping either event', () => {
+    // Simulates two MIDI/mic events firing in the exact same millisecond (C3 + E4)
+    const expected = [48, 64];
+    let fb = createInitialFeedback(expected);
+    let stats = createInitialStats(2);
+
+    const hit1 = evaluatePlayedNote(48, expected, fb, stats, { now: 2000 });
+    fb = hit1.feedback;
+    stats = hit1.stats;
+    expect(hit1.stepCompleted).toBe(false);
+    expect(fb.status).toBe('partial');
+
+    const hit2 = evaluatePlayedNote(64, expected, fb, stats, { now: 2000 });
+    expect(hit2.stepCompleted).toBe(true);
+    expect(hit2.feedback.status).toBe('correct');
+    expect(hit2.feedback.matchedMidis).toEqual([48, 64]);
+    expect(hit2.stats.completedSteps).toBe(1);
+    expect(hit2.stats.wrongHits).toBe(0);
+  });
+
   it('filters notes cleanly by hand on grand staff', () => {
     const notes = [
       { midi: 64, staff: 1, id: 'a' },

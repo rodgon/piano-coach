@@ -52,11 +52,12 @@ export default function App() {
   const [importOpen, setImportOpen] = useState(false);
 
   const [activeMidis, setActiveMidis] = useState<number[]>([]);
-  const [latestNoteEvent, setLatestNoteEvent] = useState<NoteEvent | null>(null);
 
   const midiRef = useRef<WebMidiInput | null>(null);
   const micRef = useRef<MicrophonePitchDetector | null>(null);
   const pressedSetRef = useRef<Set<number>>(new Set());
+  // Synchronous event bus so simultaneous chords/two-hand notes are NEVER dropped by React state batching
+  const noteListenerRef = useRef<((evt: NoteEvent) => void) | null>(null);
 
   const [connection, setConnection] = useState<ConnectionStatus>(() => ({
     midiSupported: typeof navigator !== 'undefined' && typeof navigator.requestMIDIAccess === 'function',
@@ -99,7 +100,8 @@ export default function App() {
   const handleNoteOn = useCallback((evt: NoteEvent) => {
     pressedSetRef.current.add(evt.midi);
     setActiveMidis([...pressedSetRef.current]);
-    setLatestNoteEvent({ ...evt, timestamp: performance.now() + Math.random() * 0.001 });
+    // Deliver synchronously to PracticeView so rapid/simultaneous chord notes are never lost
+    noteListenerRef.current?.({ ...evt, timestamp: performance.now() });
     if (evt.source === 'mic') {
       window.setTimeout(() => {
         pressedSetRef.current.delete(evt.midi);
@@ -252,6 +254,10 @@ export default function App() {
     return allScores[idx + 1];
   }, [allScores, selectedScore]);
 
+  const registerNoteListener = useCallback((fn: ((evt: NoteEvent) => void) | null) => {
+    noteListenerRef.current = fn;
+  }, []);
+
   return (
     <div className="h-full w-full bg-[#f4f6fa] text-slate-900">
       {selectedScore ? (
@@ -260,7 +266,7 @@ export default function App() {
           nextEntry={nextEntry}
           connection={connection}
           activeMidis={activeMidis}
-          latestNoteEvent={latestNoteEvent}
+          registerNoteListener={registerNoteListener}
           notation={notation}
           onToggleNotation={() => setNotation((n) => (n === 'solfege' ? 'scientific' : 'solfege'))}
           onBack={() => setSelectedScore(null)}

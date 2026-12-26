@@ -38,7 +38,7 @@ interface PracticeViewProps {
   nextEntry: CatalogEntry | null;
   connection: ConnectionStatus;
   activeMidis: number[];
-  latestNoteEvent: NoteEvent | null;
+  registerNoteListener: (fn: ((evt: NoteEvent) => void) | null) => void;
   notation: PitchNotation;
   onToggleNotation: () => void;
   onBack: () => void;
@@ -79,7 +79,7 @@ export function PracticeView({
   nextEntry,
   connection,
   activeMidis,
-  latestNoteEvent,
+  registerNoteListener,
   notation,
   onToggleNotation,
   onBack,
@@ -96,7 +96,13 @@ export function PracticeView({
   const osmdRef = useRef<OpenSheetMusicDisplay | null>(null);
   const activeStepNotesRef = useRef<ActiveStepNote[]>([]);
   const stepHadErrorRef = useRef(false);
-  const lastEventIdRef = useRef<number>(0);
+  const wrongTimerRef = useRef<number | null>(null);
+  const loadingRef = useRef(true);
+  const isFinishedRef = useRef(false);
+  const isPlayingExampleRef = useRef(false);
+  const handModeRef = useRef<HandMode>('both');
+  const hasGrandStaffRef = useRef(entry.hands === 'both');
+  const allowAnyOctaveRef = useRef(false);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -117,6 +123,12 @@ export function PracticeView({
   const statsRef = useRef(stats);
   feedbackRef.current = feedback;
   statsRef.current = stats;
+  loadingRef.current = loading;
+  isFinishedRef.current = isFinished;
+  isPlayingExampleRef.current = isPlayingExample;
+  handModeRef.current = handMode;
+  hasGrandStaffRef.current = hasGrandStaff;
+  allowAnyOctaveRef.current = allowAnyOctave;
 
   useEffect(() => {
     let lock: WakeLockSentinel | null = null;
@@ -191,7 +203,10 @@ export function PracticeView({
           stepHadErrorRef.current = false;
           notes.forEach((n) => colorGraphicalNote(n.gNote, '#0284c7'));
           const midis = [...new Set(notes.map((n) => n.midi))].sort((a, b) => a - b);
-          setFeedback(createInitialFeedback(midis));
+          const nextFb = createInitialFeedback(midis);
+          // Sync ref IMMEDIATELY so simultaneous double notes on the next step evaluate cleanly
+          feedbackRef.current = nextFb;
+          setFeedback(nextFb);
           onExpectedMidisChange(midis);
           scrollCursorIntoView(osmd);
           return true;
@@ -199,6 +214,7 @@ export function PracticeView({
         osmd.cursor.next();
       }
       activeStepNotesRef.current = [];
+      feedbackRef.current = createInitialFeedback([]);
       onExpectedMidisChange([]);
       return false;
     },
@@ -223,10 +239,13 @@ export function PracticeView({
       osmd.cursor.show();
 
       const totalSteps = countPlayableSteps(osmd, mode, hasGrandStaff);
-      setStats(createInitialStats(totalSteps));
+      const freshStats = createInitialStats(totalSteps);
+      statsRef.current = freshStats;
+      setStats(freshStats);
 
       const hasStep = advanceToPlayableStep(osmd, mode, hasGrandStaff);
       if (!hasStep) {
+        isFinishedRef.current = true;
         setIsFinished(true);
       }
     },
@@ -296,8 +315,11 @@ export function PracticeView({
       osmd.cursor.show();
 
       const totalSteps = countPlayableSteps(osmd, 'both', grand);
-      setStats(createInitialStats(totalSteps));
+      const freshStats = createInitialStats(totalSteps);
+      statsRef.current = freshStats;
+      setStats(freshStats);
       advanceToPlayableStep(osmd, 'both', grand);
+      loadingRef.current = false;
       setLoading(false);
     };
 
@@ -336,75 +358,81 @@ export function PracticeView({
     resetPractice(nextMode);
   };
 
+  // Register synchronous note listener so simultaneous chords / double notes NEVER get dropped by React batching
   useEffect(() => {
-    if (!latestNoteEvent || loading || isFinished || isPlayingExample) return;
-    if (latestNoteEvent.timestamp === lastEventIdRef.current) return;
-    lastEventIdRef.current = latestNoteEvent.timestamp;
+    const handleIncomingNote = (evt: NoteEvent) => {
+      if (loadingRef.current || isFinishedRef.current || isPlayingExampleRef.current) return;
+      const osmd = osmdRef.current;
+      const activeNotes = activeStepNotesRef.current;
+      if (!osmd || activeNotes.length === 0) return;
 
-    const osmd = osmdRef.current;
-    const activeNotes = activeStepNotesRef.current;
-    if (!osmd || activeNotes.length === 0) return;
+      const expectedMidis = [...new Set(activeNotes.map((n) => n.midi))].sort((a, b) => a - b);
+      const result = evaluatePlayedNote(
+        evt.midi,
+        expectedMidis,
+        feedbackRef.current,
+        statsRef.current,
+        { allowAnyOctave: allowAnyOctaveRef.current },
+      );
 
-    const expectedMidis = [...new Set(activeNotes.map((n) => n.midi))].sort((a, b) => a - b);
-    const result = evaluatePlayedNote(
-      latestNoteEvent.midi,
-      expectedMidis,
-      feedbackRef.current,
-      statsRef.current,
-      { allowAnyOctave },
-    );
+      // Update refs synchronously BEFORE React re-renders so the 2nd note of a chord sees the 1st!
+      feedbackRef.current = result.feedback;
+      statsRef.current = result.stats;
+      setFeedback(result.feedback);
+      setStats(result.stats);
 
-    setFeedback(result.feedback);
-    setStats(result.stats);
+      if (result.feedback.status === 'wrong') {
+        stepHadErrorRef.current = true;
+        setFlashWrong(evt.midi);
+        setShakeKey((k) => k + 1);
+        activeNotes.forEach((n) => {
+          if (!result.feedback.matchedMidis.includes(n.midi)) {
+            colorGraphicalNote(n.gNote, '#e11d48');
+          }
+        });
+        if (evt.source !== 'mic') {
+          synthPlayer.playSoftErrorCue();
+        }
+        if (wrongTimerRef.current !== null) {
+          window.clearTimeout(wrongTimerRef.current);
+        }
+        wrongTimerRef.current = window.setTimeout(() => {
+          setFlashWrong((prev) => (prev === evt.midi ? null : prev));
+        }, 950);
+        return;
+      }
 
-    if (result.feedback.status === 'wrong') {
-      stepHadErrorRef.current = true;
-      setFlashWrong(latestNoteEvent.midi);
-      setShakeKey((k) => k + 1);
       activeNotes.forEach((n) => {
-        if (!result.feedback.matchedMidis.includes(n.midi)) {
-          colorGraphicalNote(n.gNote, '#e11d48');
+        if (result.feedback.matchedMidis.includes(n.midi)) {
+          colorGraphicalNote(n.gNote, '#059669');
         }
       });
-      if (latestNoteEvent.source !== 'mic') {
-        synthPlayer.playSoftErrorCue();
-      }
-      window.setTimeout(() => {
-        setFlashWrong((prev) => (prev === latestNoteEvent.midi ? null : prev));
-      }, 950);
-      return;
-    }
 
-    activeNotes.forEach((n) => {
-      if (result.feedback.matchedMidis.includes(n.midi)) {
-        colorGraphicalNote(n.gNote, '#059669');
+      if (result.stepCompleted) {
+        setFlashWrong(null);
+        osmd.cursor.next();
+        const hasMore = advanceToPlayableStep(osmd, handModeRef.current, hasGrandStaffRef.current);
+        if (!hasMore) {
+          const finalStats = { ...result.stats, finishedAt: Date.now() };
+          statsRef.current = finalStats;
+          isFinishedRef.current = true;
+          setStats(finalStats);
+          setIsFinished(true);
+          const acc = computeAccuracy(finalStats);
+          void recordCompletion(entry.id, acc).then(() => onProgressSaved());
+        }
       }
-    });
+    };
 
-    if (result.stepCompleted) {
-      setFlashWrong(null);
-      osmd.cursor.next();
-      const hasMore = advanceToPlayableStep(osmd, handMode, hasGrandStaff);
-      if (!hasMore) {
-        const finalStats = { ...result.stats, finishedAt: Date.now() };
-        setStats(finalStats);
-        setIsFinished(true);
-        const acc = computeAccuracy(finalStats);
-        void recordCompletion(entry.id, acc).then(() => onProgressSaved());
+    registerNoteListener(handleIncomingNote);
+    return () => {
+      registerNoteListener(null);
+      if (wrongTimerRef.current !== null) {
+        window.clearTimeout(wrongTimerRef.current);
+        wrongTimerRef.current = null;
       }
-    }
-  }, [
-    advanceToPlayableStep,
-    allowAnyOctave,
-    entry.id,
-    handMode,
-    hasGrandStaff,
-    isFinished,
-    isPlayingExample,
-    latestNoteEvent,
-    loading,
-    onProgressSaved,
-  ]);
+    };
+  }, [advanceToPlayableStep, entry.id, onProgressSaved, registerNoteListener]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

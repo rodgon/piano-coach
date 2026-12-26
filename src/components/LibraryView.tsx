@@ -188,7 +188,7 @@ export function LibraryView({
             className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white/90 px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-xs transition-all hover:border-slate-300 hover:bg-white"
           >
             <Plus className="h-4 w-4 text-sky-500" />
-            <span>Importar</span>
+            <span>Buscar / Importar</span>
           </button>
           <button
             type="button"
