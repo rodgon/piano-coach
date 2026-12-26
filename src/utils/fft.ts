@@ -80,7 +80,8 @@ export function computeMagnitudeSpectrum(
   }
   fftInPlace(realBuf, imagBuf);
   const half = n >> 1;
-  const scale = 2 / n;
+  // Compensate for Hann window coherent gain (0.5) so amplitudes match true sine peaks
+  const scale = 4 / n;
   for (let i = 0; i < half; i++) {
     magOut[i] = Math.hypot(realBuf[i], imagBuf[i]) * scale;
   }
@@ -164,7 +165,7 @@ export function detectPianoPitches(
     const m3 = samplePeakMagnitude(mag, sampleRate, fftSize, f1 * 3, 1.6);
 
     // Require noticeable fundamental energy (prevents pure overtones from winning)
-    if (m1 < minPeak * 0.45) continue;
+    if (m1 < minPeak * 0.28) continue;
     const salience = m1 * 1.0 + m2 * 0.55 + m3 * 0.28;
     fMags[midi] = m1;
     rawScores[midi] = salience;

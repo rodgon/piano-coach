@@ -1,4 +1,4 @@
-const CACHE_NAME = 'camy-piano-v2';
+const CACHE_NAME = 'camy-piano-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

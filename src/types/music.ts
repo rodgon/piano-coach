@@ -96,6 +96,8 @@ export interface ConnectionStatus {
   micActive: boolean;
   micLevel: number;
   micNoiseFloor: number;
+  micLastHeardMidi: number | null;
+  micEngine: 'worklet' | 'processor' | null;
   micError: string | null;
   isIOS: boolean;
   isStandalone: boolean;

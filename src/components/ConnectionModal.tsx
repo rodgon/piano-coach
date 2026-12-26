@@ -1,5 +1,6 @@
 import { Bluetooth, CheckCircle2, Info, Mic, MicOff, Piano, SlidersHorizontal, X } from 'lucide-react';
 import type { ConnectionStatus, InputMode } from '../types/music';
+import { formatMidiNote } from '../utils/noteNames';
 
 interface ConnectionModalProps {
   open: boolean;
@@ -11,6 +12,7 @@ interface ConnectionModalProps {
   onConnectMidi: () => void;
   onToggleMic: () => void;
   onCalibrateMic: () => void;
+  onResetMicCalibration: () => void;
   onSelectTouch: () => void;
 }
 
@@ -24,6 +26,7 @@ export function ConnectionModal({
   onConnectMidi,
   onToggleMic,
   onCalibrateMic,
+  onResetMicCalibration,
   onSelectTouch,
 }: ConnectionModalProps) {
   if (!open) return null;
@@ -165,9 +168,9 @@ export function ConnectionModal({
             )}
 
             <div className="mt-3 space-y-3 border-t border-slate-200 pt-3">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="w-20 text-xs font-medium text-slate-500">Nivel audio</span>
-                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200">
+                <div className="h-2.5 min-w-[120px] flex-1 overflow-hidden rounded-full bg-slate-200">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-sky-400 to-amber-400 transition-all duration-75"
                     style={{ width: `${Math.round(status.micLevel * 100)}%` }}
@@ -181,7 +184,30 @@ export function ConnectionModal({
                 >
                   Calibrar ruido
                 </button>
+                <button
+                  type="button"
+                  disabled={!status.micActive}
+                  onClick={onResetMicCalibration}
+                  className="rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-200 disabled:opacity-40"
+                >
+                  Reiniciar
+                </button>
               </div>
+              {status.micActive && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs ring-1 ring-slate-200">
+                  <span className="text-slate-600">
+                    Nota oída:{' '}
+                    <strong className="text-sky-700">
+                      {status.micLastHeardMidi !== null
+                        ? formatMidiNote(status.micLastHeardMidi, 'solfege', true)
+                        : 'Esperando sonido…'}
+                    </strong>
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    Motor: {status.micEngine === 'processor' ? 'Compatibilidad iPad' : 'AudioWorklet'}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center gap-3">
                 <SlidersHorizontal className="h-4 w-4 text-slate-400" />
                 <span className="w-20 text-xs font-medium text-slate-500">Sensibilidad</span>

@@ -695,7 +695,29 @@ export function PracticeView({
           )}
         </div>
 
-        <div className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white/85 px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {connection.micActive && (
+            <button
+              type="button"
+              onClick={onOpenConnect}
+              className="flex items-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 shadow-xs"
+              title="Ajustar micrófono"
+            >
+              <Mic className="h-3.5 w-3.5 text-indigo-500" />
+              <div className="h-2 w-12 overflow-hidden rounded-full bg-indigo-200/80">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 transition-all duration-75"
+                  style={{ width: `${Math.round(connection.micLevel * 100)}%` }}
+                />
+              </div>
+              <span className="hidden sm:inline">
+                {connection.micLastHeardMidi !== null
+                  ? `Oído: ${formatMidiNote(connection.micLastHeardMidi, notation, true)}`
+                  : 'Escuchando'}
+              </span>
+            </button>
+          )}
+          <div className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white/85 px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-xs">
           <span>
             Aciertos: <strong className="text-emerald-600">{stats.correctHits}</strong>
           </span>
@@ -714,6 +736,7 @@ export function PracticeView({
             />
             <span>Teclas</span>
           </label>
+          </div>
         </div>
       </div>
 

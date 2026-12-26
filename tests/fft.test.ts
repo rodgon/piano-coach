@@ -53,4 +53,17 @@ describe('fft harmonic pitch detector', () => {
     const midis = detected.map((d) => d.midi).sort((a, b) => a - b);
     expect(midis).toEqual([60, 64, 67]);
   });
+
+  it('detects a quiet piano note typical of an iPad mic on a digital piano stand', () => {
+    const frame = synthesizePianoFrame([64], sampleRate, fftSize).map((v) => v * 0.025);
+    const mag = new Float32Array(fftSize >> 1);
+    computeMagnitudeSpectrum(frame, win, new Float32Array(fftSize), new Float32Array(fftSize), mag);
+
+    const detected = detectPianoPitches(mag, sampleRate, fftSize, {
+      expectedMidis: [64],
+      minPeak: 0.002,
+      maxResults: 2,
+    });
+    expect(detected[0]?.midi).toBe(64);
+  });
 });

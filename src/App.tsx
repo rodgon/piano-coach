@@ -47,7 +47,7 @@ export default function App() {
 
   const [notation, setNotation] = useState<PitchNotation>('solfege');
   const [activeInput, setActiveInput] = useState<InputMode>('touch');
-  const [micSensitivity, setMicSensitivity] = useState(0.65);
+  const [micSensitivity, setMicSensitivity] = useState(0.75);
   const [connectOpen, setConnectOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
 
@@ -69,7 +69,9 @@ export default function App() {
       typeof AudioContext !== 'undefined',
     micActive: false,
     micLevel: 0,
-    micNoiseFloor: 0.008,
+    micNoiseFloor: 0.004,
+    micLastHeardMidi: null,
+    micEngine: null,
     micError: null,
     isIOS: detectIOS(),
     isStandalone: detectStandalone(),
@@ -88,6 +90,8 @@ export default function App() {
       micActive: micSnap?.active ?? false,
       micLevel: micSnap?.level ?? 0,
       micNoiseFloor: micSnap?.noiseFloor ?? prev.micNoiseFloor,
+      micLastHeardMidi: micSnap?.lastHeardMidi ?? null,
+      micEngine: micSnap?.engine ?? null,
       micError: micSnap?.error ?? null,
     }));
   }, []);
@@ -193,6 +197,10 @@ export default function App() {
     micRef.current?.calibrateAmbient(900);
   }, []);
 
+  const handleResetMicCalibration = useCallback(() => {
+    micRef.current?.resetCalibration();
+  }, []);
+
   const handleChangeMicSensitivity = useCallback((val: number) => {
     setMicSensitivity(val);
     micRef.current?.setSensitivity(val);
@@ -296,6 +304,7 @@ export default function App() {
         onConnectMidi={() => void handleConnectMidi()}
         onToggleMic={() => void handleToggleMic()}
         onCalibrateMic={handleCalibrateMic}
+        onResetMicCalibration={handleResetMicCalibration}
         onSelectTouch={() => setActiveInput('touch')}
       />
 
